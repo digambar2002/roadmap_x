@@ -78,10 +78,11 @@ void main() {
   });
 
   test('maps common Supabase errors to plain language', () {
-    expect(AccountService.friendlyError('Invalid login credentials'),
+    expect(friendlyAuthError('Invalid login credentials'),
         'Wrong email or password.');
-    expect(AccountService.friendlyError('User already registered'),
+    expect(friendlyAuthError('User already registered'),
         contains('already exists'));
-    expect(AccountService.friendlyError('something odd'), 'something odd');
+    // Unknown messages are written for developers; users get a plain retry.
+    expect(friendlyAuthError('something odd'), contains('try again'));
   });
 }

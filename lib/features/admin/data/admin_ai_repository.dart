@@ -10,6 +10,7 @@ class AiLimits {
     required this.monthlyLimit,
     required this.perMinuteLimit,
     required this.maxOutputTokens,
+    required this.freeMonthlyLimit,
   });
 
   factory AiLimits.fromRow(Map<String, dynamic> r) => AiLimits(
@@ -18,6 +19,7 @@ class AiLimits {
         monthlyLimit: (r['monthly_limit'] as num?)?.toInt() ?? 300,
         perMinuteLimit: (r['per_minute_limit'] as num?)?.toInt() ?? 5,
         maxOutputTokens: (r['max_output_tokens'] as num?)?.toInt() ?? 8192,
+        freeMonthlyLimit: (r['free_monthly_limit'] as num?)?.toInt() ?? 3,
       );
 
   final bool enabled;
@@ -26,12 +28,16 @@ class AiLimits {
   final int perMinuteLimit;
   final int maxOutputTokens;
 
+  /// AI-built plans a free, signed-in account gets each month. 0 = none.
+  final int freeMonthlyLimit;
+
   AiLimits copyWith({
     bool? enabled,
     int? dailyLimit,
     int? monthlyLimit,
     int? perMinuteLimit,
     int? maxOutputTokens,
+    int? freeMonthlyLimit,
   }) =>
       AiLimits(
         enabled: enabled ?? this.enabled,
@@ -39,6 +45,7 @@ class AiLimits {
         monthlyLimit: monthlyLimit ?? this.monthlyLimit,
         perMinuteLimit: perMinuteLimit ?? this.perMinuteLimit,
         maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
+        freeMonthlyLimit: freeMonthlyLimit ?? this.freeMonthlyLimit,
       );
 }
 
@@ -96,6 +103,7 @@ class AdminAiRepository {
           'monthly_limit': l.monthlyLimit,
           'per_minute_limit': l.perMinuteLimit,
           'max_output_tokens': l.maxOutputTokens,
+          'free_monthly_limit': l.freeMonthlyLimit,
         },
       );
 

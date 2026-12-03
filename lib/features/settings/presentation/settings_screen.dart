@@ -775,15 +775,25 @@ class _AiUsage extends ConsumerWidget {
       );
     }
 
+    final premium = ref.watch(aiAccessProvider) == AiAccess.premium;
     final status = ref.watch(aiUsageStatusProvider);
     return Padding(
       padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const CoachHeader(
-            title: 'AI coach',
-            subtitle: 'Included with Premium',
+          CoachHeader(
+            title: premium ? 'AI coach' : 'AI plans',
+            subtitle: premium
+                ? 'Included with Premium'
+                : 'Free with your account. The coach is Premium',
+            trailing: premium
+                ? null
+                : IconButton(
+                    tooltip: 'About the AI coach',
+                    onPressed: () => showCoachUnlockSheet(context),
+                    icon: const ProBadge(),
+                  ),
           ),
           const SizedBox(height: 14),
           status.when(
@@ -800,21 +810,24 @@ class _AiUsage extends ConsumerWidget {
                   style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 );
               }
-              final ratio = s.dailyLimit == 0
-                  ? 1.0
-                  : (s.usedToday / s.dailyLimit).clamp(0.0, 1.0);
+              // Free accounts have a monthly allowance only.
+              final used = s.isPremium ? s.usedToday : s.usedMonth;
+              final limit = s.isPremium ? s.dailyLimit : s.monthlyLimit;
+              final ratio = limit == 0 ? 1.0 : (used / limit).clamp(0.0, 1.0);
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
                     children: [
                       Expanded(
-                        child: Text('Today',
+                        child: Text(s.isPremium ? 'Today' : 'This month',
                             style: tt.labelLarge
                                 ?.copyWith(fontWeight: FontWeight.w600)),
                       ),
                       Text(
-                        '${s.usedToday} of ${s.dailyLimit} requests',
+                        s.isPremium
+                            ? '$used of $limit requests'
+                            : '$used of $limit plans',
                         style:
                             tt.labelLarge?.copyWith(color: cs.onSurfaceVariant),
                       ),
@@ -831,8 +844,10 @@ class _AiUsage extends ConsumerWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    'This month: ${s.usedMonth} of ${s.monthlyLimit}. '
-                    'Daily requests reset at midnight UTC.',
+                    s.isPremium
+                        ? 'This month: ${s.usedMonth} of ${s.monthlyLimit}. '
+                            'Daily requests reset at midnight UTC.'
+                        : 'Free AI plans renew on the 1st of each month.',
                     style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ],

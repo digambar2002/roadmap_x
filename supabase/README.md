@@ -152,13 +152,19 @@ to the `gemini` Edge Function with the user's session. The function:
 
 1. checks the session;
 2. calls `use_ai_request()`, which allows the request only if AI is switched
-   on, the account isn't blocked, it is Premium, and it is under the
-   **per-minute**, **daily** and **monthly** limits — and counts it;
+   on, the account isn't blocked, and it is under its limits — and counts it:
+
+   | Plan | Limit | Used for |
+   |---|---|---|
+   | Free (signed in) | a few requests a month (default 3) | AI-built plans only |
+   | Premium | per-minute, daily and monthly caps (defaults 5 / 20 / 300) | Plans and the AI coach |
+
 3. rebuilds the request from an allow-list (text only, no tools or search,
    one candidate, answer length capped, body at most 60,000 characters), so a
    patched app can't use the proxy as a general-purpose Gemini API;
 4. calls Gemini with the project's key (a secret, never in the app) and
-   records the tokens used.
+   records the tokens used. A request that fails is given back
+   (`refund_ai_request`, callable only by the function).
 
 Google-side failures (your key, your quota, a bad model name) are logged and
 shown to users only as "AI is busy right now".
@@ -167,7 +173,8 @@ shown to users only as "AI is busy right now".
 
 ```sh
 # 1. Run the latest schema.sql in the SQL editor
-#    (adds ai_settings, per-account limits, usage and the admin functions).
+#    (adds ai_settings, per-account limits, usage, refunds and the admin
+#    functions). It is safe to re-run.
 # 2. Store the key and deploy the function — in this order, after step 1:
 supabase secrets set GEMINI_API_KEY=your-gemini-key
 supabase secrets set AI_MODEL=gemini-3.8-flash     # optional
@@ -182,14 +189,16 @@ on it in Google Cloud (Billing → Budgets & alerts) as a last line of defence.
 **Me → Manage subscriptions → AI limits** (admins only):
 
 - **AI switched on** — the kill switch; off refuses every request at once.
+- **Free AI plans per month** — the allowance for signed-in free accounts
+  (default 3; 0 turns AI off for them).
 - **Requests per day / month / minute** per account. Defaults: 20 a day,
   300 a month, 5 a minute.
 - **Max answer length** — output tokens per request (thinking included).
 - **Use this month** — every account's requests and tokens; tap one to give
   it a custom daily limit or **block** it.
 
-Worst-case monthly spend ≈ Premium accounts × monthly limit × cost per
-request. Lower the monthly limit if that number is too high.
+Worst-case monthly spend ≈ (Premium accounts × monthly limit + free
+accounts × free plans per month) × cost per request. Lower the monthly limit if that number is too high.
 
 The same can be done in SQL:
 

@@ -125,7 +125,8 @@ class _PastePlanSheetState extends ConsumerState<PastePlanSheet> {
     if (!await PremiumGate.ensureAi(context, ref)) return;
     final service = ref.read(geminiServiceProvider);
     if (service == null) {
-      setState(() => _error = 'Sign in with a Premium account to use AI.');
+      setState(() => _error = 'Sign in to use AI — free accounts get a few '
+          'AI plans every month.');
       return;
     }
     setState(() {

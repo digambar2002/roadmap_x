@@ -4,11 +4,13 @@
 // Supabase session token; this function
 //   1. checks the session,
 //   2. asks use_ai_request() whether this call may go out (AI switched on,
-//      account not blocked, Premium, under the per-minute, daily and monthly
-//      caps the admin set) — that call also counts it,
+//      account not blocked, and under its caps: Premium's per-minute, daily
+//      and monthly caps, or the free monthly allowance of AI-built plans,
+//      all set by the admin) — that call also counts it,
 //   3. rebuilds the request from an allow-list (text only, no tools, output
 //      capped) so the proxy can't be used as a general-purpose Gemini API,
 //   4. forwards it with the project's key and records the tokens used.
+//      A request that never gets a good answer is handed back.
 // Errors keep Google's shape so the app handles them the same way.
 //
 // Deploy:
@@ -26,6 +28,8 @@ const REFUSALS: Record<string, [number, string, string]> = {
   disabled: [503, "UNAVAILABLE", "AI is switched off for now. Please try again later."],
   blocked: [403, "PERMISSION_DENIED", "AI has been turned off for this account."],
   not_premium: [403, "PERMISSION_DENIED", "AI is part of RoadmapX Premium."],
+  free_monthly: [429, "RESOURCE_EXHAUSTED",
+    "This month's free AI plans are used. They renew on the 1st. You can still paste a plan or start from a template."],
   per_minute: [429, "RESOURCE_EXHAUSTED", "Slow down a little — try again in a minute."],
   daily: [429, "RESOURCE_EXHAUSTED", "You've used today's AI requests. They reset at midnight UTC."],
   monthly: [429, "RESOURCE_EXHAUSTED", "You've used this month's AI requests. They reset on the 1st."],
@@ -119,21 +123,46 @@ Deno.serve(async (req) => {
     ]);
   }
 
+  // From here on the request is counted; anything that stops it getting a
+  // good answer gives it back, so a server problem never costs the user.
+  const userId = userData.user.id;
+  const refund = async () => {
+    const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+    if (!serviceKey) return;
+    try {
+      const admin = createClient(Deno.env.get("SUPABASE_URL")!, serviceKey);
+      await admin.rpc("refund_ai_request", { target: userId });
+    } catch (_) { /* a missed refund must not hide the real error */ }
+  };
+
   const request = sanitise(body.request, Number(gate.max_output_tokens ?? 8192));
-  if (!request) return geminiError(400, "INVALID_ARGUMENT", "Unsupported request.");
+  if (!request) {
+    await refund();
+    return geminiError(400, "INVALID_ARGUMENT", "Unsupported request.");
+  }
 
   const key = Deno.env.get("GEMINI_API_KEY");
-  if (!key) return geminiError(503, "UNAVAILABLE", "AI is not configured on the server yet.");
+  if (!key) {
+    await refund();
+    return geminiError(503, "UNAVAILABLE", "AI is not configured on the server yet.");
+  }
 
-  const upstream = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-      body: JSON.stringify(request),
-    },
-  );
+  let upstream: Response;
+  try {
+    upstream = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+        body: JSON.stringify(request),
+      },
+    );
+  } catch (_) {
+    await refund();
+    return geminiError(503, "UNAVAILABLE", "Could not reach the AI. Try again.");
+  }
   const reply = await upstream.text();
+  if (!upstream.ok) await refund();
 
   if (upstream.ok) {
     try {

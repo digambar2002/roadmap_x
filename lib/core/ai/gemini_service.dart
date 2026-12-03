@@ -146,9 +146,25 @@ $pastedText
       final details = _redact(e.fullText);
       final failure = classifyGeminiError(e);
       if (isAppQuotaError(e)) {
-        // The app's own limits (set by the admin): the server's message says
-        // exactly which one and when it resets.
+        // The app's own limits (free plans, admin-set caps, AI switched
+        // off): the server's message says which one and when it resets.
+        // Not Gemini's quotas, so the shared limiter must not start a
+        // day-long block.
         throw GeminiException(e.message, debugDetails: details);
+      }
+      if (_api.usesProxy && failure == GeminiFailure.modelNotFound) {
+        // The server function isn't deployed; nothing to do with models.
+        throw GeminiException(
+          'AI isn\'t available right now. You can still paste a plan or '
+          'start from a template.',
+          debugDetails: details,
+        );
+      }
+      if (_api.usesProxy && e.httpStatus == 401) {
+        throw GeminiException(
+          'Your session has expired. Sign in again to use AI.',
+          debugDetails: details,
+        );
       }
       if (failure == GeminiFailure.rateLimited) {
         // No blind retry: it only spends another request from the same

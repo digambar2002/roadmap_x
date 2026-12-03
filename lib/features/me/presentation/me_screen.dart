@@ -15,6 +15,9 @@ import '../../habits/providers/habit_provider.dart';
 import '../../premium/providers/premium_provider.dart';
 import '../../settings/providers/settings_provider.dart';
 import '../../companion/providers/companion_provider.dart';
+import '../../../shared/widgets/walkthrough.dart';
+import '../../walkthrough/tours.dart';
+import '../../../core/services/shared_preferences_provider.dart';
 import '../../../shared/widgets/text_input_dialog.dart';
 
 /// The "Me" tab: one place for who you are and everything about the app.
@@ -33,99 +36,121 @@ class MeScreen extends ConsumerWidget {
     final account = ref.watch(accountProvider).valueOrNull;
     final signedIn = account?.isSignedIn ?? false;
 
-    return Scaffold(
-      backgroundColor: cs.surface,
-      body: AdaptivePage(
-        child: SafeArea(
-          child: ListView(
-            padding: EdgeInsets.fromLTRB(
-              context.pageGutter,
-              20,
-              context.pageGutter,
-              40,
-            ),
-            children: [
-              Text(
-                'Me',
-                style: tt.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
+    return WalkthroughTrigger(
+      flow: Tours.me,
+      steps: Tours.meSteps,
+      child: Scaffold(
+        backgroundColor: cs.surface,
+        body: AdaptivePage(
+          child: SafeArea(
+            child: ListView(
+              padding: EdgeInsets.fromLTRB(
+                context.pageGutter,
+                20,
+                context.pageGutter,
+                40,
               ),
-              const SizedBox(height: 16),
-              if (account?.needsNewPassword ?? false) ...[
-                const _NewPasswordCard(),
-                const SizedBox(height: 12),
-              ],
-              const _ProfileCard(),
-              const SizedBox(height: 12),
-              const _PlanCard(),
-              const GroupGap(),
-              const SectionLabel('Plan & progress'),
-              GroupCard(
-                children: [
-                  GroupTile(
-                    icon: Icons.insights_rounded,
-                    title: 'Insights',
-                    subtitle: 'Streaks, completion and goal progress',
-                    onTap: () => context.push('/analytics'),
-                  ),
-                  GroupTile(
-                    icon: Icons.calendar_month_rounded,
-                    title: 'Schedule & routines',
-                    subtitle: 'Your weekly time blocks',
-                    onTap: () => context.push('/schedule'),
-                  ),
-                ],
-              ),
-              const GroupGap(),
-              const SectionLabel('App'),
-              GroupCard(
-                children: [
-                  GroupTile(
-                    icon: Icons.settings_outlined,
-                    title: 'Settings',
-                    subtitle: 'Appearance, reminders, AI coach',
-                    onTap: () => context.push('/settings'),
-                  ),
-                  if (isAdmin)
-                    GroupTile(
-                      icon: Icons.admin_panel_settings_outlined,
-                      title: 'Manage subscriptions',
-                      subtitle: 'Activate or revoke accounts',
-                      onTap: () => context.push('/admin'),
-                    ),
-                  GroupTile(
-                    icon: Icons.help_outline_rounded,
-                    title: 'Help & feedback',
-                    subtitle: 'Email the developer',
-                    onTap: () => _emailSupport(context),
-                  ),
-                ],
-              ),
-              if (signedIn) ...[
-                const GroupGap(),
-                const SectionLabel('Account'),
-                GroupCard(
-                  children: [
-                    GroupTile(
-                      icon: Icons.alternate_email_rounded,
-                      title: account?.email ?? 'Signed in',
-                      subtitle: 'Signed in',
-                    ),
-                    GroupTile(
-                      icon: Icons.logout_rounded,
-                      title: 'Sign out',
-                      subtitle: 'Sync stops. Your data stays on this device',
-                      destructive: true,
-                      showChevron: false,
-                      onTap: () => _signOut(context),
-                    ),
-                  ],
+              children: [
+                Text(
+                  'Me',
+                  style:
+                      tt.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
                 ),
+                const SizedBox(height: 16),
+                if (account?.needsNewPassword ?? false) ...[
+                  const _NewPasswordCard(),
+                  const SizedBox(height: 12),
+                ],
+                const WalkTarget(id: 'me.profile', child: _ProfileCard()),
+                const SizedBox(height: 12),
+                const WalkTarget(id: 'me.plan', child: _PlanCard()),
+                const GroupGap(),
+                const SectionLabel('Plan & progress'),
+                WalkTarget(
+                  id: 'me.tools',
+                  child: GroupCard(
+                    children: [
+                      GroupTile(
+                        icon: Icons.insights_rounded,
+                        title: 'Insights',
+                        subtitle: 'Streaks, completion and goal progress',
+                        onTap: () => context.push('/analytics'),
+                      ),
+                      GroupTile(
+                        icon: Icons.calendar_month_rounded,
+                        title: 'Schedule & routines',
+                        subtitle: 'Your weekly time blocks',
+                        onTap: () => context.push('/schedule'),
+                      ),
+                    ],
+                  ),
+                ),
+                const GroupGap(),
+                const SectionLabel('App'),
+                WalkTarget(
+                  id: 'me.app',
+                  child: GroupCard(
+                    children: [
+                      GroupTile(
+                        icon: Icons.settings_outlined,
+                        title: 'Settings',
+                        subtitle: 'Appearance, reminders, AI coach',
+                        onTap: () => context.push('/settings'),
+                      ),
+                      if (isAdmin)
+                        GroupTile(
+                          icon: Icons.admin_panel_settings_outlined,
+                          title: 'Manage subscriptions',
+                          subtitle: 'Activate or revoke accounts',
+                          onTap: () => context.push('/admin'),
+                        ),
+                      GroupTile(
+                        icon: Icons.tour_outlined,
+                        title: 'Replay app tour',
+                        subtitle: 'See the tips for every screen again',
+                        onTap: () => _replayTour(context, ref),
+                      ),
+                      GroupTile(
+                        icon: Icons.help_outline_rounded,
+                        title: 'Help & feedback',
+                        subtitle: 'Email the developer',
+                        onTap: () => _emailSupport(context),
+                      ),
+                    ],
+                  ),
+                ),
+                if (signedIn) ...[
+                  const GroupGap(),
+                  const SectionLabel('Account'),
+                  GroupCard(
+                    children: [
+                      GroupTile(
+                        icon: Icons.alternate_email_rounded,
+                        title: account?.email ?? 'Signed in',
+                        subtitle: 'Signed in',
+                      ),
+                      GroupTile(
+                        icon: Icons.logout_rounded,
+                        title: 'Sign out',
+                        subtitle: 'Sync stops. Your data stays on this device',
+                        destructive: true,
+                        showChevron: false,
+                        onTap: () => _signOut(context),
+                      ),
+                    ],
+                  ),
+                ],
               ],
-            ],
+            ),
           ),
         ),
       ),
     );
+  }
+
+  Future<void> _replayTour(BuildContext context, WidgetRef ref) async {
+    await Walkthrough.resetAll(ref.read(sharedPreferencesProvider));
+    if (context.mounted) context.go('/today');
   }
 
   Future<void> _emailSupport(BuildContext context) async {

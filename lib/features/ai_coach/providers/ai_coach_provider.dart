@@ -15,13 +15,16 @@ final coachCacheRepositoryProvider = Provider<CoachCacheRepository>((ref) {
   return CoachCacheRepository(prefs);
 });
 
-/// True when AI can be used: a signed-in Premium account, through the app's
-/// server. Rebuilds as soon as that changes.
+/// True when the coach (briefings, reviews, chat) can be used: Premium,
+/// through the app's server. The free allowance is for AI-built plans only,
+/// so it doesn't switch the coach on: a daily briefing would spend the whole
+/// month's allowance in three days.
 final hasAiCoachProvider = Provider<bool>((ref) {
-  return ref.watch(aiAccessProvider) != AiAccess.none;
+  return ref.watch(aiAccessProvider) == AiAccess.premium;
 });
 
 final aiCoachServiceProvider = Provider<AiCoachService?>((ref) {
+  if (!ref.watch(hasAiCoachProvider)) return null;
   final api = ref.watch(geminiRestClientProvider);
   if (api == null) return null;
   return AiCoachService(apiKey: api.apiKey, model: aiModel, api: api);

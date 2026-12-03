@@ -120,9 +120,19 @@ class _AdminAiScreenState extends ConsumerState<AdminAiScreen> {
                         setState(() => _draft = limits.copyWith(enabled: v)),
                   ),
                   _NumberRow(
+                    icon: Icons.card_giftcard_rounded,
+                    title: 'Free AI plans per month',
+                    subtitle: 'Signed-in free accounts. 0 turns AI off',
+                    value: limits.freeMonthlyLimit,
+                    min: 0,
+                    max: 100,
+                    onChanged: (v) => setState(
+                        () => _draft = limits.copyWith(freeMonthlyLimit: v)),
+                  ),
+                  _NumberRow(
                     icon: Icons.today_rounded,
                     title: 'Requests per day',
-                    subtitle: 'Per account, unless set on the account',
+                    subtitle: 'Premium, unless set on the account',
                     value: limits.dailyLimit,
                     min: 0,
                     max: 500,
@@ -132,7 +142,7 @@ class _AdminAiScreenState extends ConsumerState<AdminAiScreen> {
                   _NumberRow(
                     icon: Icons.calendar_month_rounded,
                     title: 'Requests per month',
-                    subtitle: 'Per account',
+                    subtitle: 'Premium, per account',
                     value: limits.monthlyLimit,
                     min: 0,
                     max: 10000,

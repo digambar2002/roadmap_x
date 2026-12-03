@@ -203,7 +203,11 @@ class GeminiRestClient {
 /// A refusal from the app's own server (AI switched off, account blocked,
 /// or one of the admin-set limits), as opposed to one from Google. Its
 /// message is already written for the user.
-bool isAppQuotaError(GeminiApiException e) => e.details.contains('RoadmapX:');
+///
+/// Quota ids are `RoadmapX:<reason>`; older deployments used names such as
+/// `RoadmapXFreePlansPerMonth`, which are matched too.
+bool isAppQuotaError(GeminiApiException e) =>
+    RegExp(r'RoadmapX[:A-Z]').hasMatch(e.details);
 
 /// What to tell the user about a failed call, and whether the free model
 /// should be tried instead.

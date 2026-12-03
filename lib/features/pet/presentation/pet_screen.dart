@@ -13,6 +13,8 @@ import '../providers/pet_provider.dart';
 import 'pet_avatar.dart';
 import '../../../core/services/sound_service.dart';
 import '../../../shared/widgets/text_input_dialog.dart';
+import '../../../shared/widgets/walkthrough.dart';
+import '../../walkthrough/tours.dart';
 
 Sfx soundFor(StoreItem item) => switch (item.category) {
       ItemCategory.food => Sfx.eat,
@@ -106,31 +108,35 @@ class _PetScreenState extends ConsumerState<PetScreen> {
           .addPostFrameCallback((_) => SoundService.instance.play(Sfx.whimper));
     }
 
-    return Scaffold(
-      backgroundColor: cs.surface,
-      body: AdaptivePage(
-        child: SafeArea(
-          child: stored.when(
-            skipLoadingOnReload: true,
-            loading: () => const Center(child: CircularProgressIndicator()),
-            error: (e, _) => Center(child: Text('Error: $e')),
-            data: (_) => pet == null
-                ? const AdoptView()
-                : _PetRoom(
-                    pet: pet,
-                    action: _action,
-                    nonce: _nonce,
-                    actionEmoji: _actionEmoji,
-                    onPat: _pat,
-                    onUse: _use,
-                    onRename: () => _rename(pet),
-                    onStore: () => StoreSheet.show(context),
-                    onChangePet: () => showAdaptiveSheet<void>(
-                      context: context,
-                      isScrollControlled: true,
-                      builder: (_) => const AdoptView(switching: true),
+    return WalkthroughTrigger(
+      flow: Tours.pet,
+      steps: Tours.petSteps,
+      child: Scaffold(
+        backgroundColor: cs.surface,
+        body: AdaptivePage(
+          child: SafeArea(
+            child: stored.when(
+              skipLoadingOnReload: true,
+              loading: () => const Center(child: CircularProgressIndicator()),
+              error: (e, _) => Center(child: Text('Error: $e')),
+              data: (_) => pet == null
+                  ? const AdoptView()
+                  : _PetRoom(
+                      pet: pet,
+                      action: _action,
+                      nonce: _nonce,
+                      actionEmoji: _actionEmoji,
+                      onPat: _pat,
+                      onUse: _use,
+                      onRename: () => _rename(pet),
+                      onStore: () => StoreSheet.show(context),
+                      onChangePet: () => showAdaptiveSheet<void>(
+                        context: context,
+                        isScrollControlled: true,
+                        builder: (_) => const AdoptView(switching: true),
+                      ),
                     ),
-                  ),
+            ),
           ),
         ),
       ),
@@ -205,7 +211,7 @@ class _PetRoom extends ConsumerWidget {
                 ],
               ),
             ),
-            _CoinPill(coins: coins),
+            WalkTarget(id: 'pet.coins', child: _CoinPill(coins: coins)),
             ItemActionsButton(
               title: pet.name,
               size: 22,
@@ -227,23 +233,29 @@ class _PetRoom extends ConsumerWidget {
         const SizedBox(height: 14),
 
         // ── Room ─────────────────────────────────────────
-        _RoomScene(
-          pet: pet,
-          action: action,
-          nonce: nonce,
-          actionEmoji: actionEmoji,
-          onPat: onPat,
+        WalkTarget(
+          id: 'pet.room',
+          child: _RoomScene(
+            pet: pet,
+            action: action,
+            nonce: nonce,
+            actionEmoji: actionEmoji,
+            onPat: onPat,
+          ),
         ),
         const SizedBox(height: 14),
 
         // ── Needs ────────────────────────────────────────
-        SurfaceCard(
-          padding: const EdgeInsets.fromLTRB(8, 16, 8, 14),
-          child: Row(
-            children: [
-              for (final need in PetNeed.values)
-                Expanded(child: _NeedRing(need: need, value: pet.need(need))),
-            ],
+        WalkTarget(
+          id: 'pet.needs',
+          child: SurfaceCard(
+            padding: const EdgeInsets.fromLTRB(8, 16, 8, 14),
+            child: Row(
+              children: [
+                for (final need in PetNeed.values)
+                  Expanded(child: _NeedRing(need: need, value: pet.need(need))),
+              ],
+            ),
           ),
         ),
         const GroupGap(),
@@ -265,10 +277,13 @@ class _PetRoom extends ConsumerWidget {
                   ),
                 ),
                 const SizedBox(width: 8),
-                FilledButton.tonalIcon(
-                  onPressed: onStore,
-                  icon: const Icon(Icons.storefront_outlined, size: 18),
-                  label: const Text('Store'),
+                WalkTarget(
+                  id: 'pet.store',
+                  child: FilledButton.tonalIcon(
+                    onPressed: onStore,
+                    icon: const Icon(Icons.storefront_outlined, size: 18),
+                    label: const Text('Store'),
+                  ),
                 ),
               ],
             ),
@@ -288,7 +303,7 @@ class _PetRoom extends ConsumerWidget {
                   count: pet.inventory[item.id] ?? 0,
                   onTap: () => onUse(item),
                 ),
-              _StoreTile(onTap: onStore),
+              WalkTarget(id: 'pet.store', child: _StoreTile(onTap: onStore)),
             ],
           ),
         const SizedBox(height: 14),
@@ -1108,7 +1123,15 @@ class _StoreCard extends StatelessWidget {
 
 /// Pick one of the five pets. Also used to switch pets later.
 class AdoptView extends ConsumerStatefulWidget {
-  const AdoptView({super.key, this.switching = false});
+  const AdoptView({
+    super.key,
+    this.switching = false,
+    this.popWhenAdopted = false,
+  });
+
+  /// For a first adoption shown in a sheet (onboarding) rather than as the
+  /// Pet tab's own content: close it once the pet is adopted.
+  final bool popWhenAdopted;
 
   final bool switching;
 
@@ -1202,6 +1225,9 @@ class _AdoptViewState extends ConsumerState<AdoptView> {
               if (context.mounted) Navigator.pop(context);
             } else {
               await controller.adopt(_selected);
+              if (widget.popWhenAdopted && context.mounted) {
+                Navigator.pop(context);
+              }
             }
           },
           style: FilledButton.styleFrom(

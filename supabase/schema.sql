@@ -276,9 +276,11 @@ grant execute on function public.grant_premium(text, int) to authenticated;
 -- Users never supply a key. Every AI request goes through the `gemini` Edge
 -- Function, which holds the project's key as a secret and asks
 -- use_ai_request() first. That one function decides whether the call may
--- go out: AI switched on, account not blocked, Premium, and under the
--- per-minute, daily and monthly caps. Admins change the caps from the app
--- (Me → Manage subscriptions → AI usage) through set_ai_settings() and
+-- go out: AI switched on, account not blocked, and under the caps —
+--   Premium: per-minute, daily and monthly caps;
+--   Free (signed in): a small monthly allowance of AI-built plans.
+-- A request Gemini fails is handed back (refund_ai_request). Admins change
+-- the caps from the app (Admin → AI limits) through set_ai_settings() and
 -- set_user_ai(), which re-check is_admin() on the server.
 
 -- One row of global settings.
@@ -292,6 +294,10 @@ create table if not exists public.ai_settings (
   updated_at        timestamptz not null default now()
 );
 insert into public.ai_settings (id) values (true) on conflict do nothing;
+-- AI-built plans a free, signed-in account gets each calendar month.
+-- 0 turns AI off for free accounts.
+alter table public.ai_settings add column if not exists free_monthly_limit int
+  not null default 3 check (free_monthly_limit >= 0);
 
 alter table public.ai_settings enable row level security;
 
@@ -331,9 +337,12 @@ create policy "admins read ai usage" on public.ai_usage
 -- The old version took the cap from the caller; the cap now lives here.
 drop function if exists public.use_ai_request(int);
 
+-- An earlier build had a separate free-plan counter; it is folded in here.
+drop function if exists public.use_free_ai_request(int);
+
 -- Counts one request for the caller if every check passes. Returns
--- { ok, reason, used, limit, max_output_tokens }. reason is one of
--- disabled, blocked, not_premium, per_minute, daily, monthly.
+-- { ok, reason, premium, used, limit, max_output_tokens }. reason is one of
+-- disabled, blocked, not_premium, free_monthly, per_minute, daily, monthly.
 create or replace function public.use_ai_request()
 returns jsonb
 language plpgsql
@@ -348,6 +357,7 @@ declare
   u          public.ai_usage;
   day_limit  int;
   month_used int;
+  is_paid    boolean;
 begin
   if uid is null then
     raise exception 'not signed in';
@@ -362,7 +372,9 @@ begin
   if p.ai_blocked then
     return jsonb_build_object('ok', false, 'reason', 'blocked');
   end if;
-  if not public.is_premium(uid) then
+
+  is_paid := public.is_premium(uid);
+  if not is_paid and s.free_monthly_limit = 0 then
     return jsonb_build_object('ok', false, 'reason', 'not_premium');
   end if;
 
@@ -370,8 +382,25 @@ begin
 
   insert into public.ai_usage (user_id, day) values (uid, today)
     on conflict (user_id, day) do nothing;
+  -- Locking today's row makes concurrent calls from one user queue up.
   select * into u from public.ai_usage
     where user_id = uid and day = today for update;
+
+  if not is_paid then
+    select coalesce(sum(a.count), 0) into month_used from public.ai_usage a
+      where a.user_id = uid and a.day >= date_trunc('month', today)::date;
+    if month_used >= s.free_monthly_limit then
+      return jsonb_build_object('ok', false, 'reason', 'free_monthly',
+                                'used', month_used,
+                                'limit', s.free_monthly_limit);
+    end if;
+    update public.ai_usage set count = count + 1
+      where user_id = uid and day = today;
+    return jsonb_build_object('ok', true, 'premium', false,
+                              'used', month_used + 1,
+                              'limit', s.free_monthly_limit,
+                              'max_output_tokens', s.max_output_tokens);
+  end if;
 
   if u.count >= day_limit then
     return jsonb_build_object('ok', false, 'reason', 'daily',
@@ -398,7 +427,7 @@ begin
       where user_id = uid and day = today;
   end if;
 
-  return jsonb_build_object('ok', true, 'used', u.count + 1,
+  return jsonb_build_object('ok', true, 'premium', true, 'used', u.count + 1,
                             'limit', day_limit,
                             'max_output_tokens', s.max_output_tokens);
 end $$;
@@ -421,6 +450,39 @@ $$;
 revoke all on function public.record_ai_tokens(int) from public;
 grant execute on function public.record_ai_tokens(int) to authenticated;
 
+-- Gives a request back when Gemini failed, so a server error doesn't cost
+-- anyone a request. Only the Edge Function (service role) may call it;
+-- otherwise anyone could refund themselves forever.
+create or replace function public.refund_ai_request(target uuid)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.ai_usage set count = greatest(count - 1, 0)
+    where user_id = target and day = (now() at time zone 'utc')::date;
+$$;
+
+revoke all on function public.refund_ai_request(uuid) from public;
+revoke all on function public.refund_ai_request(uuid) from authenticated;
+grant execute on function public.refund_ai_request(uuid) to service_role;
+
+-- How many AI requests the caller has made this calendar month (UTC).
+create or replace function public.ai_requests_this_month()
+returns int
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select coalesce(sum(count), 0)::int from public.ai_usage
+    where user_id = auth.uid()
+      and day >= date_trunc('month', now() at time zone 'utc')::date;
+$$;
+
+revoke all on function public.ai_requests_this_month() from public;
+grant execute on function public.ai_requests_this_month() to authenticated;
+
 -- What the app shows the user: used and allowed, today and this month.
 create or replace function public.ai_usage_status()
 returns jsonb
@@ -442,6 +504,8 @@ begin
   select * into p from public.profiles where id = uid;
   return jsonb_build_object(
     'enabled',       s.enabled and not coalesce(p.ai_blocked, false),
+    'is_premium',    public.is_premium(uid),
+    'free_monthly_limit', s.free_monthly_limit,
     'used_today',    coalesce((select a.count from public.ai_usage a
                                where a.user_id = uid and a.day = today), 0),
     'daily_limit',   coalesce(p.ai_daily_limit, s.daily_limit),
@@ -456,12 +520,14 @@ revoke all on function public.ai_usage_status() from public;
 grant execute on function public.ai_usage_status() to authenticated;
 
 -- Admin: change the global settings.
+drop function if exists public.set_ai_settings(boolean, int, int, int, int);
 create or replace function public.set_ai_settings(
   enabled boolean,
   daily_limit int,
   monthly_limit int,
   per_minute_limit int,
-  max_output_tokens int
+  max_output_tokens int,
+  free_monthly_limit int
 )
 returns void
 language plpgsql
@@ -478,12 +544,13 @@ begin
     monthly_limit = set_ai_settings.monthly_limit,
     per_minute_limit = set_ai_settings.per_minute_limit,
     max_output_tokens = set_ai_settings.max_output_tokens,
+    free_monthly_limit = set_ai_settings.free_monthly_limit,
     updated_at = now()
   where s.id;
 end $$;
 
-revoke all on function public.set_ai_settings(boolean, int, int, int, int) from public;
-grant execute on function public.set_ai_settings(boolean, int, int, int, int) to authenticated;
+revoke all on function public.set_ai_settings(boolean, int, int, int, int, int) from public;
+grant execute on function public.set_ai_settings(boolean, int, int, int, int, int) to authenticated;
 
 -- Admin: one account's daily limit (null = the global one) and block switch.
 create or replace function public.set_user_ai(
