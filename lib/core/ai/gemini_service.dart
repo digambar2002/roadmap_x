@@ -145,6 +145,11 @@ $pastedText
       _logSdkError('GeminiApiException', e, st);
       final details = _redact(e.fullText);
       final failure = classifyGeminiError(e);
+      if (isAppQuotaError(e)) {
+        // The app's own limits (set by the admin): the server's message says
+        // exactly which one and when it resets.
+        throw GeminiException(e.message, debugDetails: details);
+      }
       if (failure == GeminiFailure.rateLimited) {
         // No blind retry: it only spends another request from the same
         // quota. Wait as long as Gemini asks, or switch to the free model

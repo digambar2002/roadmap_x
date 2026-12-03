@@ -125,8 +125,7 @@ class _PastePlanSheetState extends ConsumerState<PastePlanSheet> {
     if (!await PremiumGate.ensureAi(context, ref)) return;
     final service = ref.read(geminiServiceProvider);
     if (service == null) {
-      setState(() =>
-          _error = 'Add a Gemini API key in Settings → AI coach to use this.');
+      setState(() => _error = 'Sign in with a Premium account to use AI.');
       return;
     }
     setState(() {

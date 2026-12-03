@@ -6,6 +6,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../core/ai/gemini_service.dart';
+import '../../ai_coach/presentation/coach_ui.dart';
 import '../../ai_coach/providers/ai_coach_provider.dart';
 import '../providers/ai_goal_provider.dart';
 import '../../../core/layout/adaptive_sheet.dart';
@@ -106,9 +107,7 @@ class _AiGoalSheetState extends ConsumerState<AiGoalSheet> {
     final cs = Theme.of(context).colorScheme;
     final state = ref.watch(aiGoalGeneratorProvider);
     final notifier = ref.read(aiGoalGeneratorProvider.notifier);
-    // Watch the notifier state (not the repository provider, which never
-    // notifies) so the sheet rebuilds when the key is saved or cleared.
-    // Own key, or Premium through the app's server.
+    // Premium through the app's server.
     final hasKey = ref.watch(hasAiCoachProvider);
 
     return SafeArea(
@@ -140,7 +139,7 @@ class _AiGoalSheetState extends ConsumerState<AiGoalSheet> {
                       ? _NoApiKeyView(
                           onGoToSettings: () {
                             Navigator.of(context).pop();
-                            context.push('/settings');
+                            context.push('/premium');
                           },
                         )
                       : switch (state.status) {
@@ -276,23 +275,24 @@ class _NoApiKeyView extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text('🔑', style: TextStyle(fontSize: 38)),
+          const CoachMark(size: 52),
           const SizedBox(height: 12),
           Text(
-            'Set up your API Key first',
+            'AI planning is part of Premium',
             style: tt.titleLarge?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 8),
           Text(
-            'Add your free Gemini API key in Settings to enable AI-powered goal generation.',
+            'Describe a goal and the AI builds the milestones and tasks for '
+            'you.',
             style: tt.bodyMedium,
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),
           FilledButton.icon(
             onPressed: onGoToSettings,
-            icon: const Icon(Icons.settings_outlined),
-            label: const Text('Go to Settings -> AI Configuration'),
+            icon: const Icon(Icons.workspace_premium_outlined),
+            label: const Text('See Premium'),
           ),
         ],
       ),
@@ -401,7 +401,7 @@ class _PromptInputView extends ConsumerWidget {
                             style: TextStyle(color: cs.error),
                           ),
                         ),
-                        if (!errorMessage!.contains('No API key'))
+                        if (!errorMessage!.contains('No AI access'))
                           TextButton(
                               onPressed: onGenerate,
                               child: const Text('Retry')),

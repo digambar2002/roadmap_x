@@ -35,7 +35,7 @@ void main() {
       initialLocation: '/welcome',
       redirect: (context, state) {
         if (Onboarding.isComplete(prefs)) return null;
-        const allowed = {'/welcome', '/premium'};
+        const allowed = {'/welcome', '/premium', '/sign-in'};
         if (allowed.contains(state.matchedLocation)) return null;
         return '/welcome';
       },
@@ -45,8 +45,8 @@ void main() {
             path: '/today',
             builder: (_, __) => const Scaffold(body: Text('dashboard'))),
         GoRoute(
-            path: '/premium',
-            builder: (_, __) => const Scaffold(body: Text('account'))),
+            path: '/sign-in',
+            builder: (_, __) => const Scaffold(body: Text('sign in'))),
       ],
     );
 
@@ -105,7 +105,7 @@ void main() {
     expect(find.text('dashboard'), findsOneWidget);
   });
 
-  testWidgets('"Sign in with email" goes to the account screen',
+  testWidgets('"Sign in with email" goes to the sign-in screen',
       (tester) async {
     await pump(tester);
     await skipToSetup(tester);
@@ -113,7 +113,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(Onboarding.isComplete(prefs), isTrue);
-    expect(find.text('account'), findsOneWidget);
+    expect(find.text('sign in'), findsOneWidget);
   });
 
   testWidgets('hides the account options when no backend is configured',

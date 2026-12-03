@@ -6,6 +6,7 @@ import '../../../core/gamification/progress_engine.dart';
 import '../../../core/layout/adaptive_page.dart';
 import '../../../core/layout/adaptive_sheet.dart';
 import '../../../core/layout/breakpoints.dart';
+import '../../../shared/widgets/grouped_list.dart';
 import '../../../shared/widgets/item_actions.dart';
 import '../domain/pet_domain.dart';
 import '../providers/pet_provider.dart';
@@ -101,8 +102,8 @@ class _PetScreenState extends ConsumerState<PetScreen> {
 
     if (pet?.urgentNeed != null && !_whimperedThisSession) {
       _whimperedThisSession = true;
-      WidgetsBinding.instance.addPostFrameCallback(
-          (_) => SoundService.instance.play(Sfx.whimper));
+      WidgetsBinding.instance
+          .addPostFrameCallback((_) => SoundService.instance.play(Sfx.whimper));
     }
 
     return Scaffold(
@@ -166,7 +167,6 @@ class _PetRoom extends ConsumerWidget {
     final tt = Theme.of(context).textTheme;
     final coins = ref.watch(coinBalanceProvider);
     final info = speciesInfo[pet.species]!;
-    final urgent = pet.urgentNeed;
     final owned = [
       for (final item in storeItems)
         if ((pet.inventory[item.id] ?? 0) > 0 && item.suits(pet.species)) item,
@@ -185,12 +185,22 @@ class _PetRoom extends ConsumerWidget {
                 children: [
                   Text(
                     pet.name,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
                     style: tt.headlineMedium
-                        ?.copyWith(fontWeight: FontWeight.w700),
+                        ?.copyWith(fontWeight: FontWeight.w800),
                   ),
-                  Text(
-                    '${info.label} · ${pet.mood.label}',
-                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  const SizedBox(height: 4),
+                  Row(
+                    children: [
+                      _MoodChip(mood: pet.mood),
+                      const SizedBox(width: 8),
+                      Text(
+                        info.label,
+                        style:
+                            tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -214,132 +224,446 @@ class _PetRoom extends ConsumerWidget {
             ),
           ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
 
         // ── Room ─────────────────────────────────────────
-        Container(
-          height: 300,
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(24),
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [
-                info.belly.withValues(alpha: 0.35),
-                cs.primary.withValues(alpha: 0.10),
+        _RoomScene(
+          pet: pet,
+          action: action,
+          nonce: nonce,
+          actionEmoji: actionEmoji,
+          onPat: onPat,
+        ),
+        const SizedBox(height: 14),
+
+        // ── Needs ────────────────────────────────────────
+        SurfaceCard(
+          padding: const EdgeInsets.fromLTRB(8, 16, 8, 14),
+          child: Row(
+            children: [
+              for (final need in PetNeed.values)
+                Expanded(child: _NeedRing(need: need, value: pet.need(need))),
+            ],
+          ),
+        ),
+        const GroupGap(),
+
+        // ── Items ────────────────────────────────────────
+        SectionLabel('Give to ${pet.name}'),
+        if (owned.isEmpty)
+          SurfaceCard(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                const Text('🧺', style: TextStyle(fontSize: 30)),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Text(
+                    'Nothing in the basket yet. Buy food and water, then tap '
+                    'an item to give it to ${pet.name}.',
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                FilledButton.tonalIcon(
+                  onPressed: onStore,
+                  icon: const Icon(Icons.storefront_outlined, size: 18),
+                  label: const Text('Store'),
+                ),
               ],
             ),
-            border: Border.all(color: cs.outline),
-          ),
-          child: Stack(
-            alignment: Alignment.center,
+          )
+        else
+          GridView.count(
+            crossAxisCount: 4,
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            mainAxisSpacing: 10,
+            crossAxisSpacing: 10,
+            childAspectRatio: 0.82,
             children: [
-              // Floor line.
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                height: 70,
-                child: DecoratedBox(
+              for (final item in owned)
+                _ItemTile(
+                  item: item,
+                  count: pet.inventory[item.id] ?? 0,
+                  onTap: () => onUse(item),
+                ),
+              _StoreTile(onTap: onStore),
+            ],
+          ),
+        const SizedBox(height: 14),
+        const _EarnCoinsCard(),
+      ],
+    );
+  }
+}
+
+// ── Room scene ────────────────────────────────────────────
+
+/// The pet's little room: walls in the pet's colours, a window that follows
+/// the real time of day, a rug, and the pet itself.
+class _RoomScene extends StatelessWidget {
+  const _RoomScene({
+    required this.pet,
+    required this.action,
+    required this.nonce,
+    required this.actionEmoji,
+    required this.onPat,
+  });
+
+  final PetState pet;
+  final PetAction action;
+  final int nonce;
+  final String? actionEmoji;
+  final VoidCallback onPat;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final info = speciesInfo[pet.species]!;
+    final urgent = pet.urgentNeed;
+
+    // Light: a soft wash of the pet's belly colour. Dark: its body colour,
+    // mostly sunk into the surface so the room stays dim but warm.
+    final wall = dark
+        ? Color.lerp(info.body, cs.surface, 0.84)!
+        : Color.lerp(info.belly, Colors.white, 0.2)!;
+    final floor = dark
+        ? Color.lerp(info.body, cs.surface, 0.74)!
+        : Color.lerp(info.body, Colors.white, 0.72)!;
+
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(kGroupRadius + 8),
+      child: SizedBox(
+        height: 330,
+        child: Stack(
+          children: [
+            Positioned.fill(child: ColoredBox(color: wall)),
+            // Floor.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: 92,
+              child: ColoredBox(color: floor),
+            ),
+            // Skirting line.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 92,
+              height: 3,
+              child: ColoredBox(color: floor.withValues(alpha: 0.6)),
+            ),
+            // Window.
+            Positioned(
+              left: 20,
+              top: 22,
+              child: _Window(hour: DateTime.now().hour, dark: dark),
+            ),
+            // Rug.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 22,
+              child: Center(
+                child: Container(
+                  width: 230,
+                  height: 46,
                   decoration: BoxDecoration(
-                    color: cs.primary.withValues(alpha: 0.06),
-                    borderRadius: const BorderRadius.vertical(
-                        bottom: Radius.circular(24)),
+                    color: info.accent.withValues(alpha: dark ? 0.35 : 0.3),
+                    borderRadius:
+                        const BorderRadius.all(Radius.elliptical(115, 23)),
+                    border: Border.all(
+                      color: info.accent.withValues(alpha: dark ? 0.5 : 0.45),
+                      width: 3,
+                    ),
                   ),
                 ),
               ),
-              Positioned(
-                bottom: 18,
+            ),
+            // Pet.
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 20,
+              child: Center(
                 child: PetAvatar(
                   species: pet.species,
                   mood: pet.mood,
                   action: action,
                   actionNonce: nonce,
                   actionEmoji: actionEmoji,
-                  size: 230,
+                  needs: pet.needs,
+                  size: 236,
                   onTap: onPat,
                 ),
               ),
-              if (urgent != null)
-                Positioned(
-                  top: 14,
-                  child: _SpeechBubble(
-                    text: 'I\'m ${urgent.complaint}! ${urgent.emoji}',
+            ),
+            // What the pet needs, or a hint to say hi.
+            if (urgent != null)
+              Positioned(
+                right: 18,
+                top: 24,
+                child: _SpeechBubble(
+                  text: 'I\'m ${urgent.complaint}! ${urgent.emoji}',
+                ),
+              ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 10,
+              child: Center(
+                child: Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: cs.surface.withValues(alpha: 0.75),
+                    borderRadius: BorderRadius.circular(999),
                   ),
-                )
-              else
-                Positioned(
-                  top: 14,
-                  child: Text(
-                    'Tap ${pet.name} to say hi',
-                    style: tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.touch_app_outlined,
+                          size: 14, color: cs.onSurfaceVariant),
+                      const SizedBox(width: 4),
+                      Text(
+                        'Tap to pet',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: cs.onSurfaceVariant,
+                        ),
+                      ),
+                    ],
                   ),
                 ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 16),
-
-        // ── Needs ────────────────────────────────────────
-        for (final need in PetNeed.values)
-          _NeedBar(need: need, value: pet.need(need)),
-        const SizedBox(height: 16),
-
-        // ── Inventory ────────────────────────────────────
-        Row(
-          children: [
-            Text(
-              'Your items',
-              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-            ),
-            const Spacer(),
-            FilledButton.icon(
-              onPressed: onStore,
-              icon: const Text('🛒'),
-              label: const Text('Store'),
+              ),
             ),
           ],
         ),
-        const SizedBox(height: 8),
-        if (owned.isEmpty)
-          Container(
-            padding: const EdgeInsets.all(14),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: cs.outline),
-            ),
-            child: Text(
-              'Nothing yet. Buy food and water in the store, then tap an item '
-              'to give it to ${pet.name}.',
-              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            ),
-          )
-        else
-          SizedBox(
-            height: 92,
-            child: ListView.separated(
-              scrollDirection: Axis.horizontal,
-              itemCount: owned.length,
-              separatorBuilder: (_, __) => const SizedBox(width: 8),
-              itemBuilder: (_, i) {
-                final item = owned[i];
-                return _ItemTile(
-                  item: item,
-                  count: pet.inventory[item.id] ?? 0,
-                  onTap: () => onUse(item),
-                );
-              },
-            ),
+      ),
+    );
+  }
+}
+
+class _Window extends StatelessWidget {
+  const _Window({required this.hour, required this.dark});
+  final int hour;
+  final bool dark;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 86,
+      height: 74,
+      child: CustomPaint(painter: _WindowPainter(hour: hour, dark: dark)),
+    );
+  }
+}
+
+class _WindowPainter extends CustomPainter {
+  _WindowPainter({required this.hour, required this.dark});
+  final int hour;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final day = hour >= 7 && hour < 17;
+    final dusk = (hour >= 17 && hour < 20) || (hour >= 5 && hour < 7);
+    final sky = day
+        ? const [Color(0xFF8FD3FF), Color(0xFFCFEFFF)]
+        : dusk
+            ? const [Color(0xFFFF9E7A), Color(0xFFFFD39A)]
+            : const [Color(0xFF1F2A5C), Color(0xFF3B4A86)];
+
+    final frame = dark ? const Color(0xFF8E8A99) : Colors.white;
+    final outer =
+        RRect.fromRectAndRadius(Offset.zero & size, const Radius.circular(14));
+    final inner = outer.deflate(6);
+
+    canvas.drawRRect(
+      outer.shift(const Offset(0, 3)),
+      Paint()..color = Colors.black.withValues(alpha: 0.08),
+    );
+    canvas.drawRRect(outer, Paint()..color = frame);
+    canvas.drawRRect(
+      inner,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: sky,
+        ).createShader(inner.outerRect),
+    );
+
+    canvas.save();
+    canvas.clipRRect(inner);
+    final w = size.width, h = size.height;
+    if (day) {
+      canvas.drawCircle(Offset(w * 0.7, h * 0.32), h * 0.13,
+          Paint()..color = const Color(0xFFFFD84D));
+      final cloud = Paint()..color = Colors.white.withValues(alpha: 0.95);
+      for (final (dx, r) in [(0.22, 0.1), (0.33, 0.13), (0.44, 0.1)]) {
+        canvas.drawCircle(Offset(w * dx, h * 0.68), h * r, cloud);
+      }
+    } else if (dusk) {
+      canvas.drawCircle(Offset(w * 0.5, h * 0.82), h * 0.2,
+          Paint()..color = const Color(0xFFFFB347));
+    } else {
+      // Crescent moon and stars.
+      final moonC = Offset(w * 0.68, h * 0.36);
+      canvas.drawCircle(
+          moonC, h * 0.14, Paint()..color = const Color(0xFFFFF2B3));
+      canvas.drawCircle(moonC + Offset(h * 0.07, -h * 0.04), h * 0.12,
+          Paint()..color = sky[0]);
+      final star = Paint()..color = Colors.white;
+      for (final (dx, dy, r) in [
+        (0.2, 0.25, 1.6),
+        (0.35, 0.55, 1.2),
+        (0.25, 0.75, 1.4),
+        (0.5, 0.2, 1.0),
+        (0.82, 0.7, 1.3),
+      ]) {
+        canvas.drawCircle(Offset(w * dx, h * dy), r, star);
+      }
+    }
+    canvas.restore();
+
+    // Window bars.
+    final bar = Paint()
+      ..color = frame
+      ..strokeWidth = 4;
+    canvas.drawLine(Offset(w / 2, 6), Offset(w / 2, h - 6), bar);
+    canvas.drawLine(Offset(6, h / 2), Offset(w - 6, h / 2), bar);
+  }
+
+  @override
+  bool shouldRepaint(covariant _WindowPainter old) =>
+      old.hour != hour || old.dark != dark;
+}
+
+class _SpeechBubble extends StatelessWidget {
+  const _SpeechBubble({required this.text});
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
+    final fill = dark ? const Color(0xFF2A2D3A) : Colors.white;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Container(
+          constraints: const BoxConstraints(maxWidth: 170),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: fill,
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(color: cs.error.withValues(alpha: 0.45)),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.1),
+                blurRadius: 10,
+                offset: const Offset(0, 3),
+              ),
+            ],
           ),
-        const SizedBox(height: 16),
-        Text(
-          'Earn coins by getting things done: every $xpPerCoin XP is 1 coin. '
-          'A habit is ${XpRules.habit ~/ xpPerCoin} coins, a task '
-          '${XpRules.task ~/ xpPerCoin}, a perfect day '
-          '${XpRules.perfectDay ~/ xpPerCoin} more.',
-          style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          child: Text(
+            text,
+            style: TextStyle(fontWeight: FontWeight.w700, color: cs.error),
+          ),
+        ),
+        // Tail pointing down-left, towards the pet.
+        Padding(
+          padding: const EdgeInsets.only(left: 18),
+          child: CustomPaint(
+            size: const Size(16, 10),
+            painter: _TailPainter(
+                fill: fill, line: cs.error.withValues(alpha: 0.45)),
+          ),
         ),
       ],
+    );
+  }
+}
+
+class _TailPainter extends CustomPainter {
+  _TailPainter({required this.fill, required this.line});
+  final Color fill;
+  final Color line;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final path = Path()
+      ..moveTo(0, -1)
+      ..lineTo(size.width, -1)
+      ..lineTo(size.width * 0.15, size.height)
+      ..close();
+    canvas.drawPath(path, Paint()..color = fill);
+    canvas.drawLine(
+        Offset(size.width, 0),
+        Offset(size.width * 0.15, size.height),
+        Paint()
+          ..color = line
+          ..strokeWidth = 1);
+    canvas.drawLine(
+        const Offset(0, 0),
+        Offset(size.width * 0.15, size.height),
+        Paint()
+          ..color = line
+          ..strokeWidth = 1);
+  }
+
+  @override
+  bool shouldRepaint(covariant _TailPainter old) =>
+      old.fill != fill || old.line != line;
+}
+
+// ── Header bits ───────────────────────────────────────────
+
+Color moodColor(PetMood mood) => switch (mood) {
+      PetMood.happy => const Color(0xFF22A55B),
+      PetMood.content => const Color(0xFF6E9F1C),
+      PetMood.sad => const Color(0xFFC98A00),
+      PetMood.tired => const Color(0xFFD9691E),
+      PetMood.unwell => const Color(0xFFD64550),
+    };
+
+class _MoodChip extends StatelessWidget {
+  const _MoodChip({required this.mood});
+  final PetMood mood;
+
+  @override
+  Widget build(BuildContext context) {
+    final c = moodColor(mood);
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+      decoration: BoxDecoration(
+        color: c.withValues(alpha: 0.14),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            width: 7,
+            height: 7,
+            decoration: BoxDecoration(color: c, shape: BoxShape.circle),
+          ),
+          const SizedBox(width: 5),
+          Text(
+            mood.label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: c,
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -351,50 +675,25 @@ class _CoinPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
       decoration: BoxDecoration(
-        color: const Color(0xFFF59E0B).withValues(alpha: 0.15),
+        color: const Color(0xFFF59E0B).withValues(alpha: 0.16),
         borderRadius: BorderRadius.circular(999),
+        border:
+            Border.all(color: const Color(0xFFF59E0B).withValues(alpha: 0.35)),
       ),
       child: Text(
         '🪙 $coins',
         style: const TextStyle(
           fontWeight: FontWeight.w800,
-          color: Color(0xFFB45309),
+          color: Color(0xFFD97706),
         ),
       ),
     );
   }
 }
 
-class _SpeechBubble extends StatelessWidget {
-  const _SpeechBubble({required this.text});
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-      decoration: BoxDecoration(
-        color: cs.surface,
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.error.withValues(alpha: 0.5)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.08),
-            blurRadius: 8,
-            offset: const Offset(0, 2),
-          ),
-        ],
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontWeight: FontWeight.w700, color: cs.error),
-      ),
-    );
-  }
-}
+// ── Needs ─────────────────────────────────────────────────
 
 Color needColor(double v) {
   if (v >= 60) return const Color(0xFF10B981);
@@ -402,55 +701,63 @@ Color needColor(double v) {
   return const Color(0xFFEF4444);
 }
 
-class _NeedBar extends StatelessWidget {
-  const _NeedBar({required this.need, required this.value});
+class _NeedRing extends StatelessWidget {
+  const _NeedRing({required this.need, required this.value});
   final PetNeed need;
   final double value;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Row(
+    final color = needColor(value);
+    final low = value < lowNeed;
+    return Semantics(
+      label: '${need.label} ${value.round()} percent',
+      child: Column(
         children: [
           SizedBox(
-              width: 26,
-              child: Text(need.emoji, style: const TextStyle(fontSize: 18))),
-          SizedBox(
-            width: 52,
-            child: Text(need.label,
-                style: const TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(6),
-              child: TweenAnimationBuilder<double>(
-                tween: Tween(end: value / 100),
-                duration: const Duration(milliseconds: 500),
-                builder: (_, v, __) => LinearProgressIndicator(
-                  value: v,
-                  minHeight: 10,
-                  backgroundColor: cs.outline.withValues(alpha: 0.35),
-                  valueColor: AlwaysStoppedAnimation(needColor(value)),
-                ),
+            width: 62,
+            height: 62,
+            child: TweenAnimationBuilder<double>(
+              tween: Tween(end: value / 100),
+              duration: const Duration(milliseconds: 500),
+              builder: (_, v, __) => Stack(
+                alignment: Alignment.center,
+                children: [
+                  SizedBox.expand(
+                    child: CircularProgressIndicator(
+                      value: v,
+                      strokeWidth: 6,
+                      strokeCap: StrokeCap.round,
+                      backgroundColor: cs.outline.withValues(alpha: 0.35),
+                      valueColor: AlwaysStoppedAnimation(color),
+                    ),
+                  ),
+                  Text(need.emoji, style: const TextStyle(fontSize: 24)),
+                ],
               ),
             ),
           ),
-          const SizedBox(width: 8),
-          SizedBox(
-            width: 30,
-            child: Text(
-              '${value.round()}',
-              textAlign: TextAlign.end,
-              style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+          const SizedBox(height: 6),
+          Text(
+            need.label,
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: low ? color : null,
             ),
+          ),
+          Text(
+            '${value.round()}%',
+            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
           ),
         ],
       ),
     );
   }
 }
+
+// ── Items ─────────────────────────────────────────────────
 
 class _ItemTile extends StatelessWidget {
   const _ItemTile(
@@ -462,59 +769,136 @@ class _ItemTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: cs.surfaceContainerHighest,
-      borderRadius: BorderRadius.circular(14),
+    return SurfaceCard(
       child: InkWell(
-        borderRadius: BorderRadius.circular(14),
         onTap: onTap,
-        child: Container(
-          width: 76,
-          padding: const EdgeInsets.all(8),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: cs.outline),
-          ),
-          child: Stack(
-            children: [
-              Center(
+        child: Stack(
+          children: [
+            Positioned.fill(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(4, 12, 4, 8),
                 child: Column(
-                  mainAxisSize: MainAxisSize.min,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.center,
                   children: [
                     Text(item.emoji, style: const TextStyle(fontSize: 30)),
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Text(
                       item.name,
-                      maxLines: 1,
+                      maxLines: 2,
+                      textAlign: TextAlign.center,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontSize: 11),
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        height: 1.15,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
                   ],
                 ),
               ),
-              Positioned(
-                right: 0,
-                top: 0,
-                child: Container(
-                  padding:
-                      const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
-                  decoration: BoxDecoration(
-                    color: cs.primary,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    '×$count',
-                    style: const TextStyle(
-                      fontSize: 10,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w700,
-                    ),
+            ),
+            Positioned(
+              right: 6,
+              top: 6,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+                decoration: BoxDecoration(
+                  color: cs.primary,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  '×$count',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: cs.onPrimary,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StoreTile extends StatelessWidget {
+  const _StoreTile({required this.onTap});
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SurfaceCard(
+      highlighted: true,
+      child: InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.storefront_rounded, color: cs.primary, size: 28),
+            const SizedBox(height: 6),
+            Text(
+              'Store',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+                color: cs.primary,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _EarnCoinsCard extends StatelessWidget {
+  const _EarnCoinsCard();
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    Widget chip(String label) => Container(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+          decoration: BoxDecoration(
+            color: const Color(0xFFF59E0B).withValues(alpha: 0.12),
+            borderRadius: BorderRadius.circular(999),
+          ),
+          child: Text(
+            label,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w700,
+              color: Color(0xFFD97706),
+            ),
+          ),
+        );
+    return SurfaceCard(
+      padding: const EdgeInsets.all(14),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Earn coins by getting things done',
+            style: TextStyle(
+              fontWeight: FontWeight.w700,
+              color: cs.onSurface,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              chip('Habit +${XpRules.habit ~/ xpPerCoin}'),
+              chip('Task +${XpRules.task ~/ xpPerCoin}'),
+              chip('Perfect day +${XpRules.perfectDay ~/ xpPerCoin}'),
             ],
           ),
-        ),
+        ],
       ),
     );
   }
@@ -526,6 +910,13 @@ String effectSummary(StoreItem item) => [
       for (final e in item.effects.entries) '${e.key.emoji}+${e.value.round()}',
     ].join('  ');
 
+String _categoryLabel(ItemCategory c) => switch (c) {
+      ItemCategory.food => 'Food',
+      ItemCategory.drink => 'Drinks',
+      ItemCategory.toy => 'Toys',
+      ItemCategory.care => 'Care',
+    };
+
 /// Food and supplies for the current pet, paid for with coins.
 class StoreSheet extends ConsumerWidget {
   const StoreSheet({super.key});
@@ -536,6 +927,28 @@ class StoreSheet extends ConsumerWidget {
         builder: (_) => const StoreSheet(),
       );
 
+  Future<void> _buy(BuildContext context, WidgetRef ref, StoreItem item) async {
+    HapticFeedback.lightImpact();
+    try {
+      await ref.read(petControllerProvider.notifier).purchase(item);
+      SoundService.instance.play(Sfx.coin);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(
+            content: Text('Bought ${item.name} ${item.emoji}'),
+            duration: const Duration(seconds: 1),
+          ));
+      }
+    } on PetActionError catch (e) {
+      SoundService.instance.play(Sfx.nope);
+      if (context.mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(e.message)));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
@@ -545,123 +958,147 @@ class StoreSheet extends ConsumerWidget {
     if (pet == null) return const SizedBox.shrink();
 
     final items = storeItems.where((i) => i.suits(pet.species)).toList()
-      ..sort((a, b) => a.category.index != b.category.index
-          ? a.category.index.compareTo(b.category.index)
-          : a.price.compareTo(b.price));
+      ..sort((a, b) => a.price.compareTo(b.price));
 
     return SafeArea(
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.sizeOf(context).height * 0.8,
+          maxHeight: MediaQuery.sizeOf(context).height * 0.85,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
               child: Row(
                 children: [
                   Expanded(
                     child: Text(
                       'Store for ${pet.name}',
                       style:
-                          tt.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                          tt.titleLarge?.copyWith(fontWeight: FontWeight.w800),
                     ),
                   ),
                   _CoinPill(coins: coins),
                 ],
               ),
             ),
-            Flexible(
-              child: ListView.separated(
-                shrinkWrap: true,
-                padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
-                itemCount: items.length,
-                separatorBuilder: (_, __) => const SizedBox(height: 8),
-                itemBuilder: (context, i) {
-                  final item = items[i];
-                  final owned = pet.inventory[item.id] ?? 0;
-                  final affordable = coins >= item.price;
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                        horizontal: 12, vertical: 10),
-                    decoration: BoxDecoration(
-                      color: cs.surfaceContainerHighest,
-                      borderRadius: BorderRadius.circular(14),
-                      border: Border.all(color: cs.outline),
-                    ),
-                    child: Row(
-                      children: [
-                        Text(item.emoji, style: const TextStyle(fontSize: 30)),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                item.name,
-                                style: const TextStyle(
-                                    fontWeight: FontWeight.w700),
-                              ),
-                              const SizedBox(height: 2),
-                              Text(
-                                owned > 0
-                                    ? '${effectSummary(item)}   · own $owned'
-                                    : effectSummary(item),
-                                style: tt.bodySmall
-                                    ?.copyWith(color: cs.onSurfaceVariant),
-                              ),
-                            ],
-                          ),
-                        ),
-                        FilledButton.tonal(
-                          onPressed: affordable
-                              ? () async {
-                                  HapticFeedback.lightImpact();
-                                  try {
-                                    await ref
-                                        .read(petControllerProvider.notifier)
-                                        .purchase(item);
-                                    SoundService.instance.play(Sfx.coin);
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                        ..hideCurrentSnackBar()
-                                        ..showSnackBar(SnackBar(
-                                          content: Text(
-                                              'Bought ${item.name} ${item.emoji}'),
-                                          duration: const Duration(seconds: 1),
-                                        ));
-                                    }
-                                  } on PetActionError catch (e) {
-                                    SoundService.instance.play(Sfx.nope);
-                                    if (context.mounted) {
-                                      ScaffoldMessenger.of(context)
-                                          .showSnackBar(SnackBar(
-                                              content: Text(e.message)));
-                                    }
-                                  }
-                                }
-                              : null,
-                          child: Text('🪙 ${item.price}'),
-                        ),
-                      ],
-                    ),
-                  );
-                },
-              ),
-            ),
             if (coins < 3)
               Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                padding: const EdgeInsets.fromLTRB(20, 4, 20, 0),
                 child: Text(
                   'Out of coins. Tick a habit or finish a task to earn more.',
-                  textAlign: TextAlign.center,
                   style: tt.bodySmall?.copyWith(color: cs.error),
                 ),
               ),
+            Flexible(
+              child: ListView(
+                shrinkWrap: true,
+                padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                children: [
+                  for (final category in ItemCategory.values)
+                    if (items.any((i) => i.category == category)) ...[
+                      SectionLabel(_categoryLabel(category)),
+                      GridView.count(
+                        crossAxisCount: 2,
+                        shrinkWrap: true,
+                        physics: const NeverScrollableScrollPhysics(),
+                        mainAxisSpacing: 10,
+                        crossAxisSpacing: 10,
+                        childAspectRatio: 1.32,
+                        children: [
+                          for (final item
+                              in items.where((i) => i.category == category))
+                            _StoreCard(
+                              item: item,
+                              owned: pet.inventory[item.id] ?? 0,
+                              affordable: coins >= item.price,
+                              onBuy: () => _buy(context, ref, item),
+                            ),
+                        ],
+                      ),
+                      const SizedBox(height: 16),
+                    ],
+                ],
+              ),
+            ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _StoreCard extends StatelessWidget {
+  const _StoreCard({
+    required this.item,
+    required this.owned,
+    required this.affordable,
+    required this.onBuy,
+  });
+
+  final StoreItem item;
+  final int owned;
+  final bool affordable;
+  final VoidCallback onBuy;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    return SurfaceCard(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              Text(item.emoji, style: const TextStyle(fontSize: 28)),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      item.name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    Text(
+                      effectSummary(item),
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style:
+                          TextStyle(fontSize: 11.5, color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const Spacer(),
+          if (owned > 0)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4),
+              child: Text(
+                'You have $owned',
+                style: TextStyle(
+                  fontSize: 11,
+                  fontWeight: FontWeight.w700,
+                  color: cs.primary,
+                ),
+              ),
+            ),
+          FilledButton.tonal(
+            onPressed: affordable ? onBuy : null,
+            style: FilledButton.styleFrom(
+              visualDensity: VisualDensity.compact,
+              padding: const EdgeInsets.symmetric(vertical: 6),
+            ),
+            child: Text('🪙 ${item.price}'),
+          ),
+        ],
       ),
     );
   }
@@ -686,7 +1123,11 @@ class _AdoptViewState extends ConsumerState<AdoptView> {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final info = speciesInfo[_selected]!;
+    final stage = dark
+        ? Color.lerp(info.body, cs.surface, 0.84)!
+        : Color.lerp(info.belly, Colors.white, 0.2)!;
 
     return ListView(
       shrinkWrap: true,
@@ -695,7 +1136,7 @@ class _AdoptViewState extends ConsumerState<AdoptView> {
       children: [
         Text(
           widget.switching ? 'Change pet' : 'Adopt a companion',
-          style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
+          style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w800),
         ),
         const SizedBox(height: 4),
         Text(
@@ -706,34 +1147,48 @@ class _AdoptViewState extends ConsumerState<AdoptView> {
           style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
         ),
         const SizedBox(height: 16),
-        Center(
-          child: PetAvatar(
-            key: ValueKey(_selected),
-            species: _selected,
-            mood: PetMood.happy,
-            size: 190,
-            action: PetAction.love,
-            actionNonce: _selected.index,
+        AnimatedContainer(
+          duration: const Duration(milliseconds: 250),
+          height: 250,
+          decoration: BoxDecoration(
+            color: stage,
+            borderRadius: BorderRadius.circular(kGroupRadius + 8),
+          ),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              PetAvatar(
+                key: ValueKey(_selected),
+                species: _selected,
+                mood: PetMood.happy,
+                size: 190,
+                action: PetAction.love,
+                actionNonce: _selected.index,
+              ),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 0, 16, 14),
+                child: Text(
+                  info.blurb,
+                  textAlign: TextAlign.center,
+                  style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
           ),
         ),
-        Center(
-          child: Text(
-            info.blurb,
-            textAlign: TextAlign.center,
-            style: tt.bodyMedium,
-          ),
-        ),
-        const SizedBox(height: 16),
-        Wrap(
-          alignment: WrapAlignment.center,
-          spacing: 8,
-          runSpacing: 8,
+        const SizedBox(height: 14),
+        Row(
           children: [
             for (final s in PetSpecies.values)
-              ChoiceChip(
-                label: Text(speciesInfo[s]!.label),
-                selected: _selected == s,
-                onSelected: (_) => setState(() => _selected = s),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 3),
+                  child: _SpeciesOption(
+                    species: s,
+                    selected: _selected == s,
+                    onTap: () => setState(() => _selected = s),
+                  ),
+                ),
               ),
           ],
         ),
@@ -759,6 +1214,67 @@ class _AdoptViewState extends ConsumerState<AdoptView> {
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SpeciesOption extends StatelessWidget {
+  const _SpeciesOption({
+    required this.species,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final PetSpecies species;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final info = speciesInfo[species]!;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: Material(
+        color: selected
+            ? cs.primary.withValues(alpha: 0.1)
+            : cs.surfaceContainerHighest,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(14),
+          side: BorderSide(
+            color: selected ? cs.primary : cs.outline,
+            width: selected ? 2 : 1,
+          ),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.only(bottom: 6),
+            child: Column(
+              children: [
+                PetAvatar(
+                  species: species,
+                  mood: PetMood.happy,
+                  size: 56,
+                  animate: false,
+                ),
+                Text(
+                  info.label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w700,
+                    color: selected ? cs.primary : null,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

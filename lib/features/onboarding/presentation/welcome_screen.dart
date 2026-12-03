@@ -141,7 +141,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                       nameController: _name,
                       syncAvailable: syncAvailable,
                       onGoogle: _continueWithGoogle,
-                      onEmail: () => _finish(then: '/premium'),
+                      onEmail: () => _finish(then: '/sign-in'),
                       onSkipAccount: _finish,
                     ),
                   ],
@@ -175,7 +175,7 @@ class _WelcomeScreenState extends ConsumerState<WelcomeScreen> {
                                 ),
                               )
                             : Text(
-                                'You can sign in any time from Settings.',
+                                'You can sign in any time from the Me tab.',
                                 textAlign: TextAlign.end,
                                 style: tt.bodySmall
                                     ?.copyWith(color: cs.onSurfaceVariant),

@@ -84,7 +84,7 @@ class AiGoalGenerator extends Notifier<AiGoalGeneratorState> {
       state = (
         status: AiGenerationStatus.error,
         result: null,
-        errorMessage: 'No API key set. Go to Settings -> AI Configuration.',
+        errorMessage: 'No AI access. Sign in with a Premium account.',
         technicalDetails: null,
         prompt: state.prompt,
       );

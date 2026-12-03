@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 
@@ -77,6 +78,11 @@ class _AdminScreenState extends ConsumerState<AdminScreen> {
         elevation: 0,
         centerTitle: false,
         actions: [
+          TextButton.icon(
+            onPressed: () => context.push('/admin/ai'),
+            icon: const Icon(Icons.auto_awesome_outlined, size: 18),
+            label: const Text('AI limits'),
+          ),
           IconButton(
             tooltip: 'Refresh',
             icon: const Icon(Icons.refresh_rounded),

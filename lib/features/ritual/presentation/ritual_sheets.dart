@@ -372,6 +372,10 @@ class _WrapUpSheetState extends ConsumerState<WrapUpSheet> {
                   Text('Move to tomorrow',
                       style:
                           tt.titleSmall?.copyWith(fontWeight: FontWeight.w700)),
+                  // Without this, a ticked box reads as "done".
+                  Text('Not finished today. Untick any you want to drop.',
+                      style:
+                          tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
                   for (final c in unfinished)
                     CheckboxListTile(
                       dense: true,
@@ -397,12 +401,17 @@ class _WrapUpSheetState extends ConsumerState<WrapUpSheet> {
                   ),
                 ],
                 const SizedBox(height: 16),
+                // Disabled until a mood is picked: an enabled button that
+                // only answered with a snackbar hidden behind the sheet
+                // looked broken.
                 FilledButton(
-                  onPressed: _saving ? null : () => _save(unfinished),
+                  onPressed:
+                      _saving || _mood == 0 ? null : () => _save(unfinished),
                   style: FilledButton.styleFrom(
                     padding: const EdgeInsets.symmetric(vertical: 14),
                   ),
-                  child: const Text('Wrap up'),
+                  child:
+                      Text(_mood == 0 ? 'Pick a face to wrap up' : 'Wrap up'),
                 ),
               ],
             ),

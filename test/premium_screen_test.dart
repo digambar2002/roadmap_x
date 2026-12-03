@@ -47,7 +47,7 @@ void main() {
     expect(find.textContaining('no sync backend'), findsOneWidget);
   });
 
-  testWidgets('renders a sign-in form when signed out', (tester) async {
+  testWidgets('sends a signed-out visitor to sign in', (tester) async {
     await pump(
       tester,
       const AccountState(
@@ -57,7 +57,10 @@ void main() {
       ),
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('Create an account'), findsOneWidget);
+    expect(find.text('Sign in first'), findsOneWidget);
+    expect(find.text('Sign in or create account'), findsOneWidget);
+    expect(find.byType(TextField), findsNothing,
+        reason: 'the sign-in form lives on its own screen now');
   });
 
   testWidgets('renders the activation request when signed in but free',
@@ -133,6 +136,6 @@ void main() {
       window: const Size(1280, 860),
     );
     expect(tester.takeException(), isNull);
-    expect(find.text('Create an account'), findsOneWidget);
+    expect(find.text('Sign in first'), findsOneWidget);
   });
 }

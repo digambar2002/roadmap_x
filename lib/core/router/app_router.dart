@@ -10,12 +10,16 @@ import '../../features/goals/presentation/goal_detail_screen.dart';
 import '../../features/focus/presentation/focus_screen.dart';
 import '../../features/schedule/presentation/schedule_screen.dart';
 import '../../features/analytics/presentation/analytics_screen.dart';
+import '../../features/admin/presentation/admin_ai_screen.dart';
 import '../../features/admin/presentation/admin_screen.dart';
 import '../../features/habits/presentation/habits_screen.dart';
 import '../../features/onboarding/presentation/welcome_screen.dart';
 import '../../features/premium/presentation/premium_screen.dart';
 import '../../features/settings/presentation/settings_screen.dart';
 import '../../features/me/presentation/me_screen.dart';
+import '../../features/account/presentation/sign_in_screen.dart';
+import '../../features/share/domain/progress_stats.dart';
+import '../../features/share/presentation/share_progress_screen.dart';
 import '../../features/pet/presentation/pet_screen.dart';
 import '../../features/focus/presentation/focus_timer_screen.dart';
 
@@ -26,15 +30,16 @@ final appRouterProvider = Provider<GoRouter>((ref) {
     initialLocation: '/today',
     redirect: (context, state) {
       if (!Onboarding.isComplete(prefs)) {
-        const allowed = {'/welcome', '/premium'};
+        const allowed = {'/welcome', '/premium', '/sign-in'};
         if (allowed.contains(state.matchedLocation)) return null;
         return '/welcome';
       }
       final uri = state.uri;
       if (uri.scheme == 'com.naviwix.roadmapx') {
-        // OAuth callback: Supabase has already consumed the tokens, so just
-        // return to the account screen where sign-in was started.
-        return '/premium';
+        // Auth callback (Google, email confirmation, password reset):
+        // Supabase has already consumed the tokens. Me shows the result, and
+        // asks for a new password after a reset link.
+        return '/me';
       }
       if (uri.scheme == 'roadmapx') {
         // Home-screen widget deep links: roadmapx://roadmapx/<screen>.
@@ -146,6 +151,27 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/admin',
         builder: (context, state) => const AdminScreen(),
+      ),
+      GoRoute(
+        path: '/admin/ai',
+        builder: (context, state) => const AdminAiScreen(),
+      ),
+      GoRoute(
+        path: '/share',
+        builder: (context, state) => ShareProgressScreen(
+          initialPeriod: SharePeriod.values.firstWhere(
+            (p) => p.name == state.uri.queryParameters['period'],
+            orElse: () => SharePeriod.day,
+          ),
+        ),
+      ),
+      GoRoute(
+        path: '/sign-in',
+        builder: (context, state) => SignInScreen(
+          initialMode: state.uri.queryParameters['mode'] == 'signup'
+              ? AuthMode.signUp
+              : AuthMode.signIn,
+        ),
       ),
       GoRoute(
         path: '/premium',

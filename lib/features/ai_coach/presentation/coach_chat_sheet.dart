@@ -197,7 +197,7 @@ class _NoAiPrompt extends StatelessWidget {
           Text(title, style: Theme.of(context).textTheme.titleLarge),
           const SizedBox(height: 12),
           const Text(
-            'Add your Gemini API key in Settings to use AI Coach.',
+            'AI coach is part of Premium.',
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 16),

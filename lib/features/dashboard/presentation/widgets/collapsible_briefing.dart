@@ -2,15 +2,17 @@ import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../../core/services/shared_preferences_provider.dart';
+import '../../../../shared/widgets/grouped_list.dart';
+import '../../../ai_coach/presentation/coach_ui.dart';
 import '../../../ai_coach/presentation/daily_briefing_card.dart';
-import '../../../premium/presentation/premium_gate.dart';
+import '../../../ai_coach/providers/ai_coach_provider.dart';
 
-/// The AI daily briefing, collapsed to a single row until asked for.
+/// The AI daily briefing: one card, collapsed to its header until asked for.
 ///
-/// Two reasons it is not simply rendered inline any more. It used to occupy
-/// most of the first screen before any of the user's own data appeared; and
-/// because the card is only built once expanded, the briefing request is not
-/// even issued for people who never open it.
+/// Collapsed by default so it never pushes the user's own habits and tasks
+/// off the first screen, and because the body is only built once expanded,
+/// the briefing request is not even issued for people who never open it.
+/// Only shown when the coach is available (see the dashboard).
 class CollapsibleBriefing extends ConsumerStatefulWidget {
   const CollapsibleBriefing({super.key});
 
@@ -27,7 +29,7 @@ class _CollapsibleBriefingState extends ConsumerState<CollapsibleBriefing> {
 
   Future<void> _toggle() async {
     setState(() => _expanded = !_expanded);
-    // Remembered, so someone who does read it daily is not re-opening it every
+    // Remembered, so someone who reads it daily is not re-opening it every
     // morning — but the default stays closed.
     await ref.read(sharedPreferencesProvider).setBool(_prefsKey, _expanded);
   }
@@ -35,56 +37,61 @@ class _CollapsibleBriefingState extends ConsumerState<CollapsibleBriefing> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
+    // Only watched once open, so a closed card never triggers a request.
+    final loading = _expanded && ref.watch(dailyBriefingProvider).isLoading;
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(12),
-          onTap: _toggle,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              border: Border.all(color: cs.outline),
-              color: cs.surfaceContainerHighest,
-            ),
-            child: Row(
-              children: [
-                ShaderMask(
-                  shaderCallback: (bounds) => const LinearGradient(
-                    colors: [Color(0xFF5B9CF6), Color(0xFFA78BFA)],
-                  ).createShader(bounds),
-                  child: const Icon(Icons.auto_awesome,
-                      size: 18, color: Colors.white),
+    return SurfaceCard(
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          InkWell(
+            onTap: _toggle,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 6, 12),
+              child: CoachHeader(
+                title: 'Daily briefing',
+                subtitle: _expanded ? null : 'Your coach\'s plan for today',
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (_expanded)
+                      IconButton(
+                        tooltip: 'New briefing',
+                        visualDensity: VisualDensity.compact,
+                        onPressed: loading
+                            ? null
+                            : () => ref
+                                .read(dailyBriefingProvider.notifier)
+                                .refresh(),
+                        icon: const Icon(Icons.refresh_rounded, size: 20),
+                      ),
+                    AnimatedRotation(
+                      turns: _expanded ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 200),
+                      child: Padding(
+                        padding: const EdgeInsets.all(8),
+                        child: Icon(Icons.keyboard_arrow_down_rounded,
+                            color: cs.onSurfaceVariant),
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    'Daily briefing',
-                    style: tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                  ),
-                ),
-                Icon(
-                  _expanded
-                      ? Icons.keyboard_arrow_up_rounded
-                      : Icons.keyboard_arrow_down_rounded,
-                  color: cs.onSurfaceVariant,
-                ),
-              ],
+              ),
             ),
           ),
-        ),
-        if (_expanded) ...[
-          const SizedBox(height: 10),
-          const PremiumLock(
-            title: 'Daily briefing',
-            message: "Your AI coach's read on today — part of Premium.",
-            child: DailyBriefingCard(),
+          AnimatedSize(
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: Alignment.topCenter,
+            child: _expanded
+                ? const Padding(
+                    padding: EdgeInsets.fromLTRB(14, 0, 14, 14),
+                    child: DailyBriefingCard(),
+                  )
+                : const SizedBox(width: double.infinity),
           ),
         ],
-      ],
+      ),
     );
   }
 }

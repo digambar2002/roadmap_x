@@ -144,24 +144,61 @@ as a signed-in admin. A static hosted page could only do that by embedding a
 `service_role` key, which bypasses every policy in the database and is unsafe
 to ship in any client.
 
-## AI for Premium users (Gemini proxy)
+## AI (one shared Gemini key, admin-controlled limits)
 
-Premium users get AI without creating their own Gemini API key. The app
-calls the `gemini` Edge Function with the user's session; the function checks
-`is_premium()`, counts the request against a daily per-user cap
-(`use_ai_request()`, default 60/day), and forwards it to Gemini with the
-project's key, which never ships in the app. Users who enter their own key
-in Settings keep calling Google directly.
+Users never enter a Gemini key — the app has no field for it any more, and
+any key saved by an older build is deleted on startup. Every AI request goes
+to the `gemini` Edge Function with the user's session. The function:
 
-One-time setup:
+1. checks the session;
+2. calls `use_ai_request()`, which allows the request only if AI is switched
+   on, the account isn't blocked, it is Premium, and it is under the
+   **per-minute**, **daily** and **monthly** limits — and counts it;
+3. rebuilds the request from an allow-list (text only, no tools or search,
+   one candidate, answer length capped, body at most 60,000 characters), so a
+   patched app can't use the proxy as a general-purpose Gemini API;
+4. calls Gemini with the project's key (a secret, never in the app) and
+   records the tokens used.
+
+Google-side failures (your key, your quota, a bad model name) are logged and
+shown to users only as "AI is busy right now".
+
+### One-time setup
 
 ```sh
-# 1. Run the latest schema.sql in the SQL editor (adds ai_usage + use_ai_request).
-# 2. Store the key and deploy the function:
+# 1. Run the latest schema.sql in the SQL editor
+#    (adds ai_settings, per-account limits, usage and the admin functions).
+# 2. Store the key and deploy the function — in this order, after step 1:
 supabase secrets set GEMINI_API_KEY=your-gemini-key
-supabase secrets set AI_DAILY_CAP=60          # optional
+supabase secrets set AI_MODEL=gemini-3.8-flash     # optional
 supabase functions deploy gemini
 ```
 
-Use a Gemini key from a billing-enabled Google project: the free tier is far
-too small to share between customers.
+Use a key from a billing-enabled Google project, and set a **budget alert**
+on it in Google Cloud (Billing → Budgets & alerts) as a last line of defence.
+
+### Controlling cost
+
+**Me → Manage subscriptions → AI limits** (admins only):
+
+- **AI switched on** — the kill switch; off refuses every request at once.
+- **Requests per day / month / minute** per account. Defaults: 20 a day,
+  300 a month, 5 a minute.
+- **Max answer length** — output tokens per request (thinking included).
+- **Use this month** — every account's requests and tokens; tap one to give
+  it a custom daily limit or **block** it.
+
+Worst-case monthly spend ≈ Premium accounts × monthly limit × cost per
+request. Lower the monthly limit if that number is too high.
+
+The same can be done in SQL:
+
+```sql
+update ai_settings set daily_limit = 10, monthly_limit = 150;
+update profiles set ai_blocked = true where email = 'them@example.com';
+-- Requests and tokens per account this month:
+select p.email, sum(a.count) as requests, sum(a.tokens) as tokens
+from ai_usage a join profiles p on p.id = a.user_id
+where a.day >= date_trunc('month', now())
+group by p.email order by requests desc;
+```

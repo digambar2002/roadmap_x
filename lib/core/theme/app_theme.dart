@@ -15,6 +15,13 @@ enum DarkModeStyle {
   final String description;
   const DarkModeStyle(this.key, this.label, this.description);
 
+  /// One word, for the swatch picker where the full label doesn't fit.
+  String get shortLabel => switch (this) {
+        DarkModeStyle.classic => 'Midnight',
+        DarkModeStyle.charcoal => 'Charcoal',
+        DarkModeStyle.oled => 'Black',
+      };
+
   static DarkModeStyle fromKey(String? key) {
     switch (key) {
       case 'charcoal':

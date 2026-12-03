@@ -16,6 +16,7 @@ class AccountState {
     this.userId,
     this.isBusy = false,
     this.error,
+    this.needsNewPassword = false,
   });
 
   const AccountState.unavailable()
@@ -25,7 +26,8 @@ class AccountState {
         email = null,
         userId = null,
         isBusy = false,
-        error = null;
+        error = null,
+        needsNewPassword = false;
 
   final bool isConfigured;
   final bool isSignedIn;
@@ -34,6 +36,10 @@ class AccountState {
   final String? userId;
   final bool isBusy;
   final String? error;
+
+  /// True after the user opened a password-reset link: they are signed in
+  /// with a recovery session and should be asked for a new password.
+  final bool needsNewPassword;
 
   /// Sync may run only for a signed-in account that has been activated.
   bool get canSync => isConfigured && isSignedIn && isPremium;
@@ -47,6 +53,7 @@ class AccountState {
     bool? isBusy,
     String? error,
     bool clearError = false,
+    bool? needsNewPassword,
   }) {
     return AccountState(
       isConfigured: isConfigured ?? this.isConfigured,
@@ -56,6 +63,7 @@ class AccountState {
       userId: userId ?? this.userId,
       isBusy: isBusy ?? this.isBusy,
       error: clearError ? null : (error ?? this.error),
+      needsNewPassword: needsNewPassword ?? this.needsNewPassword,
     );
   }
 }
@@ -144,6 +152,8 @@ class AccountService {
           email: user.email,
           userId: user.id,
           clearError: true,
+          needsNewPassword:
+              event.event == AuthChangeEvent.passwordRecovery ? true : null,
         ),
       );
       await refreshEntitlement();
@@ -152,8 +162,26 @@ class AccountService {
     if (_user != null) await refreshEntitlement();
   }
 
-  Future<void> signUp(String email, String password) =>
-      _guard(() => client.auth.signUp(email: email.trim(), password: password));
+  static bool get _isMobile =>
+      defaultTargetPlatform == TargetPlatform.android ||
+      defaultTargetPlatform == TargetPlatform.iOS;
+
+  /// Creates an account. Returns true when the project requires email
+  /// confirmation, i.e. the account exists but there is no session until the
+  /// user taps the link in their inbox.
+  Future<bool> signUp(String email, String password) async {
+    var needsConfirmation = false;
+    await _guard(() async {
+      final response = await client.auth.signUp(
+        email: email.trim(),
+        password: password,
+        // The confirmation link opens the app and signs straight in.
+        emailRedirectTo: _isMobile ? SyncConfig.oauthRedirectUri : null,
+      );
+      needsConfirmation = response.session == null;
+    });
+    return needsConfirmation && _state.error == null;
+  }
 
   Future<void> signIn(String email, String password) => _guard(
         () => client.auth.signInWithPassword(
@@ -162,12 +190,37 @@ class AccountService {
         ),
       );
 
+  /// Emails a reset link. Opening it signs the user in with a recovery
+  /// session, which sets [AccountState.needsNewPassword].
+  Future<bool> sendPasswordReset(String email) async {
+    await _guard(
+      () => client.auth.resetPasswordForEmail(
+        email.trim(),
+        redirectTo: _isMobile ? SyncConfig.oauthRedirectUri : null,
+      ),
+    );
+    return _state.error == null;
+  }
+
+  Future<bool> updatePassword(String password) async {
+    await _guard(
+      () => client.auth.updateUser(UserAttributes(password: password)),
+    );
+    final ok = _state.error == null;
+    if (ok) _emit(_state.copyWith(needsNewPassword: false));
+    return ok;
+  }
+
+  void dismissNewPasswordPrompt() =>
+      _emit(_state.copyWith(needsNewPassword: false));
+
+  void clearError() => _emit(_state.copyWith(clearError: true));
+
   /// Opens Google's consent page in the browser; the session arrives through
   /// the deep link in [SyncConfig.oauthRedirectUri] and is picked up by
   /// `onAuthStateChange`, so nothing else needs to happen here.
   Future<void> signInWithGoogle() => _guard(() async {
-        final isMobile = defaultTargetPlatform == TargetPlatform.android ||
-            defaultTargetPlatform == TargetPlatform.iOS;
+        final isMobile = _isMobile;
         final launched = await client.auth.signInWithOAuth(
           OAuthProvider.google,
           redirectTo: isMobile ? SyncConfig.oauthRedirectUri : null,
@@ -191,10 +244,44 @@ class AccountService {
       await action();
       _emit(_state.copyWith(isBusy: false));
     } on AuthException catch (error) {
-      _emit(_state.copyWith(isBusy: false, error: error.message));
+      _emit(
+          _state.copyWith(isBusy: false, error: friendlyError(error.message)));
     } catch (error) {
-      _emit(_state.copyWith(isBusy: false, error: error.toString()));
+      _emit(
+        _state.copyWith(isBusy: false, error: friendlyError(error.toString())),
+      );
     }
+  }
+
+  /// Supabase's messages are written for developers; these are the ones
+  /// people actually hit.
+  @visibleForTesting
+  static String friendlyError(String raw) {
+    final m = raw.toLowerCase();
+    if (m.contains('invalid login credentials')) {
+      return 'Wrong email or password.';
+    }
+    if (m.contains('email not confirmed')) {
+      return 'Confirm your email first — check your inbox for the link.';
+    }
+    if (m.contains('already registered') || m.contains('already exists')) {
+      return 'An account with this email already exists. Sign in instead.';
+    }
+    if (m.contains('rate limit') || m.contains('too many')) {
+      return 'Too many attempts. Wait a minute and try again.';
+    }
+    if (m.contains('socketexception') ||
+        m.contains('failed host lookup') ||
+        m.contains('network')) {
+      return 'No connection. Check your internet and try again.';
+    }
+    if (m.contains('password should be')) {
+      return 'Password must be at least 6 characters.';
+    }
+    if (m.contains('unable to validate email') || m.contains('invalid email')) {
+      return 'That email address does not look right.';
+    }
+    return raw;
   }
 
   /// Re-reads the premium flag. Returns the entitlement actually in force.

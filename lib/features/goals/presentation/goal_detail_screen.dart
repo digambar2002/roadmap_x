@@ -13,10 +13,7 @@ import '../../../shared/widgets/empty_state.dart';
 import '../../../shared/widgets/item_actions.dart';
 import '../../../shared/widgets/progress_bar.dart';
 import '../../../shared/widgets/progress_ring.dart';
-import '../../ai_coach/presentation/adjust_plan_sheet.dart';
-import '../../ai_coach/presentation/coach_chat_sheet.dart';
 import '../../ai_coach/presentation/goal_coach_section.dart';
-import '../../ai_coach/providers/ai_coach_provider.dart';
 import '../../goals/data/goal_repository.dart';
 import '../../goals/presentation/widgets/create_edit_goal_sheet.dart';
 import '../../goals/providers/goal_provider.dart';
@@ -27,7 +24,6 @@ import '../../tasks/providers/task_provider.dart';
 import 'widgets/create_edit_milestone_sheet.dart';
 import 'widgets/create_edit_task_sheet.dart';
 import '../../premium/presentation/premium_gate.dart';
-import '../../premium/providers/premium_provider.dart';
 import '../../../core/layout/adaptive_page.dart';
 import '../../../core/layout/adaptive_sheet.dart';
 import '../../../core/services/sound_service.dart';
@@ -108,11 +104,6 @@ class _GoalDetailBody extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final goalColor = Color(goal.colorHex);
-    // Both must hold: the user supplied a Gemini key *and* the account is
-    // activated. The coach is a paid feature even though the API cost is
-    // theirs.
-    final hasAiCoach =
-        ref.watch(hasAiCoachProvider) && ref.watch(isPremiumProvider);
 
     return Scaffold(
       backgroundColor: cs.background,
@@ -136,18 +127,6 @@ class _GoalDetailBody extends ConsumerWidget {
                     tooltip: 'Focus Mode',
                     onPressed: () => context.push('/focus/${goal.id}'),
                   ),
-                  if (hasAiCoach) ...[
-                    IconButton(
-                      icon: const Icon(Icons.chat_bubble_outline_rounded),
-                      tooltip: 'Coach Chat',
-                      onPressed: () => showCoachChatSheet(context, goal.id),
-                    ),
-                    IconButton(
-                      icon: const Icon(Icons.auto_fix_high_outlined),
-                      tooltip: 'Adjust Plan',
-                      onPressed: () => showAdjustPlanSheet(context, goal.id),
-                    ),
-                  ],
                   IconButton(
                     icon: const Icon(Icons.edit_outlined),
                     onPressed: () => showAdaptiveSheet(
@@ -209,11 +188,7 @@ class _GoalDetailBody extends ConsumerWidget {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 8, 20, 0),
-                  child: PremiumLock(
-                    title: 'AI coach',
-                    message: 'Guidance on this goal — part of Premium.',
-                    child: GoalCoachSection(goalId: goal.id),
-                  ),
+                  child: GoalCoachSection(goalId: goal.id),
                 ),
               ),
 

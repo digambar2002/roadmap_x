@@ -57,8 +57,12 @@ android {
 
     buildTypes {
         release {
-            if (keyPropertiesFile.exists()) {
-                signingConfig = signingConfigs.getByName("release")
+            // Without key.properties, sign with the debug key so local release
+            // builds still install on a device. Store builds need the real key.
+            signingConfig = if (keyPropertiesFile.exists()) {
+                signingConfigs.getByName("release")
+            } else {
+                signingConfigs.getByName("debug")
             }
             isMinifyEnabled = true
             isShrinkResources = true

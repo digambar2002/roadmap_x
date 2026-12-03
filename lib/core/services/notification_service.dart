@@ -9,7 +9,6 @@ import 'package:timezone/timezone.dart' as tz;
 import 'package:workmanager/workmanager.dart';
 import '../db/isar_service.dart';
 import '../models/models.dart';
-import 'backup_service.dart';
 
 /// Background callback for workmanager - must be a top-level function.
 @pragma('vm:entry-point')
@@ -29,9 +28,9 @@ void callbackDispatcher() {
       } else if (task == 'schedule_prior') {
         final label = inputData?['label'] ?? 'Event';
         await NotificationService.instance._showPriorNotification(label);
-      } else if (task == 'auto_backup') {
-        await BackupService.instance.performAutoBackup();
       }
+      // 'auto_backup' was the local file backup, now removed; a job still
+      // registered from an older build just completes as a no-op.
       return true;
     } catch (e) {
       debugPrint('Workmanager task error: $e');
@@ -63,9 +62,11 @@ class NotificationService {
   static const _morningPlanId = 6;
   static const _eveningWrapId = 7;
   static const _focusEndId = 8;
+  static const _weeklyRecapId = 9;
   static const _focusPayload = 'focus';
   static const _planPayload = 'ritual_plan';
   static const _wrapPayload = 'ritual_wrap';
+  static const _weeklyRecapPayload = 'weekly_recap';
   static const _companionPayload = 'companion';
   static const _testNotificationId = 999;
   static const _testScheduledNotificationId = 998;
@@ -409,6 +410,37 @@ class NotificationService {
       payload: _dailyReminderPayload,
       repeat: DateTimeComponents.time,
     );
+  }
+
+  /// Sunday evening: "your week in review is ready", opening the weekly
+  /// share card. Off when [enabled] is false. Never prompts.
+  Future<void> scheduleWeeklyRecap({required bool enabled}) async {
+    if (!_supportsNotifications) return;
+    if (!_initialized) await init();
+    await _plugin.cancel(_weeklyRecapId);
+    if (!enabled) return;
+    if (!await requestPermission(interactive: false)) return;
+    await _schedule(
+      id: _weeklyRecapId,
+      title: 'Your week in review is ready 🐾',
+      body: 'See how your week went and share it.',
+      when: nextWeeklyRecap(tz.TZDateTime.now(tz.local)),
+      details: _ritualDetails,
+      payload: _weeklyRecapPayload,
+      repeat: DateTimeComponents.dayOfWeekAndTime,
+    );
+  }
+
+  /// The next Sunday at 19:00 after [now].
+  @visibleForTesting
+  static tz.TZDateTime nextWeeklyRecap(tz.TZDateTime now) {
+    final daysToSunday = (DateTime.sunday - now.weekday) % 7;
+    var at = tz.TZDateTime(
+        now.location, now.year, now.month, now.day + daysToSunday, 19);
+    if (!at.isAfter(now)) {
+      at = tz.TZDateTime(now.location, at.year, at.month, at.day + 7, 19);
+    }
+    return at;
   }
 
   tz.TZDateTime _nextDailyTime(int hour, int minute) {
@@ -989,7 +1021,8 @@ class NotificationService {
     await _schedule(
       id: _companionNudgeId,
       title: '$name is getting $complaint',
-      body: 'Finish a task to earn coins, then look after $name in the Pet tab.',
+      body:
+          'Finish a task to earn coins, then look after $name in the Pet tab.',
       when: tz.TZDateTime.from(at, tz.local),
       details: const NotificationDetails(
         android: AndroidNotificationDetails(
@@ -1016,6 +1049,7 @@ class NotificationService {
     if (payload == _planPayload) return '/today?ritual=plan';
     if (payload == _focusPayload) return '/focus-timer';
     if (payload == _wrapPayload) return '/today?ritual=wrap';
+    if (payload == _weeklyRecapPayload) return '/share?period=week';
     return null;
   }
 

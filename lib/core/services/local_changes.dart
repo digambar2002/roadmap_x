@@ -6,16 +6,14 @@ import '../../features/tasks/data/task_repository.dart';
 import '../gamification/gamification_service.dart';
 import '../sync/sync_service.dart';
 import '../utils/prefs_utils.dart';
-import 'backup_service.dart';
 import 'notification_service.dart';
 import 'widget_sync_service.dart';
 
 /// Single fan-out point for "the user just changed something".
 ///
-/// Repositories previously called [BackupService.scheduleBackup] directly from
-/// ~30 sites. Sync needs the same signal, and threading a second call through
-/// every one of them invites the bug where a new mutation remembers one and
-/// forgets the other. One call, three subscribers.
+/// Repositories call this from ~30 sites instead of each one remembering to
+/// push sync, refresh the home-screen widget and reschedule due alerts. One
+/// call, every subscriber.
 class LocalChanges {
   LocalChanges._();
   static final LocalChanges instance = LocalChanges._();
@@ -23,7 +21,6 @@ class LocalChanges {
   Timer? _dueTimer;
 
   Future<void> notify() async {
-    await BackupService.instance.scheduleBackup();
     SyncService.instance.schedulePush();
     await WidgetSyncService.instance.syncTodayTasks();
     _scheduleTaskDueResync();
@@ -55,9 +52,4 @@ class LocalChanges {
       }
     });
   }
-
-  /// Runs [action] without triggering backup, push, or widget sync. Used while
-  /// importing or restoring, where the writes are not user edits.
-  Future<T> suspended<T>(Future<T> Function() action) =>
-      BackupService.instance.withoutScheduling(action);
 }

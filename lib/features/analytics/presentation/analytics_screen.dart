@@ -8,7 +8,6 @@ import '../../../shared/widgets/progress_ring.dart';
 import '../../ai_coach/presentation/ai_weekly_review_section.dart';
 import '../providers/activity_provider.dart';
 import '../providers/analytics_provider.dart';
-import '../../premium/presentation/premium_gate.dart';
 import '../../../core/layout/adaptive_page.dart';
 import '../../../shared/widgets/page_title.dart';
 
@@ -37,14 +36,19 @@ class AnalyticsScreen extends ConsumerWidget {
               physics: const AlwaysScrollableScrollPhysics(),
               padding: const EdgeInsets.fromLTRB(20, 24, 20, 40),
               children: [
-                const PageTitle('Insights').animate().fadeIn(),
+                PageTitle(
+                  'Insights',
+                  trailing: IconButton.filledTonal(
+                    tooltip: 'Share progress',
+                    onPressed: () => context.push('/share?period=week'),
+                    icon: const Icon(Icons.ios_share_rounded),
+                  ),
+                ).animate().fadeIn(),
                 const SizedBox(height: 20),
-                PremiumLock(
-                  title: 'Weekly AI review',
-                  message: 'Wins, blockers and next week\'s focus — '
-                      'part of Premium.',
-                  child: AiWeeklyReviewSection(data: data),
-                ).animate().fadeIn(delay: 60.ms).slideY(begin: 0.05),
+                AiWeeklyReviewSection(data: data)
+                    .animate()
+                    .fadeIn(delay: 60.ms)
+                    .slideY(begin: 0.05),
                 const SizedBox(height: 20),
                 _WeekSummaryCard(data: data)
                     .animate()

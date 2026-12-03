@@ -203,6 +203,7 @@ Rules:
         stackTrace: st,
       );
       final failure = classifyGeminiError(e);
+      if (isAppQuotaError(e)) throw AiCoachException(e.message);
       if (failure == GeminiFailure.rateLimited) {
         final kind = limiter.onRateLimited(e.fullText, model: modelName);
         if (kind == RateLimitKind.modelNotFree &&

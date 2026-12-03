@@ -13,9 +13,9 @@ import '../../pet/providers/pet_provider.dart';
 import '../providers/companion_provider.dart';
 import '../../../core/services/sound_service.dart';
 
-/// The top of the Today tab: your pet inside the perfect-day ring, how it is
-/// doing, and the coins today has earned. Tapping opens the Pet tab, where
-/// coins are spent on food and supplies.
+/// The top of the Today tab: your pet inside the perfect-day ring, one line
+/// on how today is going, and your coins and streak. Tapping opens the Pet
+/// tab, where coins are spent on food and supplies.
 class CompanionCard extends ConsumerStatefulWidget {
   const CompanionCard({super.key, this.streak = 0, this.animate = true});
 
@@ -46,6 +46,7 @@ class _CompanionCardState extends ConsumerState<CompanionCard> {
     final prefs = ref.read(sharedPreferencesProvider);
     final todayKey = HabitCheckinService.dayKeyFor(DateTime.now());
     final messenger = ScaffoldMessenger.maybeOf(context);
+    final router = GoRouter.maybeOf(context);
 
     if (state.isPerfectToday && prefs.getString(_celebratedKey) != todayKey) {
       prefs.setString(_celebratedKey, todayKey);
@@ -57,6 +58,13 @@ class _CompanionCardState extends ConsumerState<CompanionCard> {
           'Perfect day! +${XpRules.perfectDay} XP '
           '(+${XpRules.perfectDay ~/ xpPerCoin} coins).',
         ),
+        duration: const Duration(seconds: 6),
+        action: router == null
+            ? null
+            : SnackBarAction(
+                label: 'Share',
+                onPressed: () => router.push('/share?period=day'),
+              ),
       ));
     }
 
@@ -127,15 +135,20 @@ class _CardBody extends StatelessWidget {
   final int streak;
   final bool animate;
 
+  static const _green = Color(0xFF10B981);
+
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
+    final dark = Theme.of(context).brightness == Brightness.dark;
     final perfect = state.isPerfectToday;
-    final ringColor = perfect ? const Color(0xFF10B981) : cs.primary;
+    final ringColor = perfect ? _green : cs.primary;
     final pet = this.pet;
     final urgent = pet?.urgentNeed;
 
+    // One line that says the single most useful thing right now. The pet's
+    // face and animations already show its mood and needs.
     final String title;
     final String status;
     final Color statusColor;
@@ -145,23 +158,29 @@ class _CardBody extends StatelessWidget {
       statusColor = cs.onSurfaceVariant;
     } else if (urgent != null) {
       title = pet.name;
+      final need =
+          urgent.complaint[0].toUpperCase() + urgent.complaint.substring(1);
       status = coins >= 3
-          ? '${pet.name} is ${urgent.complaint}. Open the Pet tab.'
-          : '${pet.name} is ${urgent.complaint}. Finish a task to earn coins.';
+          ? '$need — tap to help'
+          : '$need — finish a task to earn coins';
       statusColor = cs.error;
     } else if (perfect) {
       title = pet.name;
-      status = 'Perfect day! Treat ${pet.name} in the store.';
-      statusColor = const Color(0xFF10B981);
+      status = 'Perfect day! 🎉';
+      statusColor = _green;
     } else {
       title = pet.name;
       status = state.totalToday == 0
-          ? 'Nothing planned today. Add a habit or pick tasks.'
+          ? 'Nothing planned yet today'
           : '${state.doneToday} of ${state.totalToday} done today';
       statusColor = cs.onSurfaceVariant;
     }
 
-    final coinsToday = state.xpToday ~/ xpPerCoin;
+    final halo = pet == null
+        ? cs.primary.withValues(alpha: 0.1)
+        : dark
+            ? Color.lerp(speciesInfo[pet.species]!.body, cs.surface, 0.78)!
+            : Color.lerp(speciesInfo[pet.species]!.belly, Colors.white, 0.1)!;
 
     return Material(
       color: cs.surfaceContainerHighest,
@@ -171,7 +190,7 @@ class _CardBody extends StatelessWidget {
           color: urgent != null
               ? cs.error.withValues(alpha: 0.45)
               : perfect
-                  ? const Color(0xFF10B981).withValues(alpha: 0.5)
+                  ? _green.withValues(alpha: 0.5)
                   : cs.outline,
         ),
       ),
@@ -179,16 +198,22 @@ class _CardBody extends StatelessWidget {
       child: InkWell(
         onTap: () => context.go('/pet'),
         child: Padding(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.fromLTRB(14, 14, 10, 14),
           child: Row(
             children: [
-              // ── Ring + pet ───────────────────────────────
+              // ── Pet in the day ring ──────────────────────
               SizedBox(
-                width: 100,
-                height: 100,
+                width: 104,
+                height: 104,
                 child: Stack(
                   alignment: Alignment.center,
                   children: [
+                    Container(
+                      width: 86,
+                      height: 86,
+                      decoration:
+                          BoxDecoration(color: halo, shape: BoxShape.circle),
+                    ),
                     SizedBox.expand(
                       child: TweenAnimationBuilder<double>(
                         tween: Tween(end: state.ringProgress),
@@ -196,9 +221,9 @@ class _CardBody extends StatelessWidget {
                         curve: Curves.easeOutCubic,
                         builder: (_, value, __) => CircularProgressIndicator(
                           value: value,
-                          strokeWidth: 7,
+                          strokeWidth: 6,
                           strokeCap: StrokeCap.round,
-                          backgroundColor: cs.outline.withValues(alpha: 0.4),
+                          backgroundColor: cs.outline.withValues(alpha: 0.35),
                           valueColor: AlwaysStoppedAnimation(ringColor),
                         ),
                       ),
@@ -207,7 +232,8 @@ class _CardBody extends StatelessWidget {
                       PetAvatar(
                         species: pet.species,
                         mood: pet.mood,
-                        size: 78,
+                        needs: pet.needs,
+                        size: 84,
                         animate: animate,
                       )
                     else
@@ -216,57 +242,52 @@ class _CardBody extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 16),
-              // ── Details ──────────────────────────────────
+              // ── Name, status, two pills ──────────────────
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text.rich(
-                      TextSpan(children: [
-                        TextSpan(
-                          text: title,
-                          style: tt.titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
-                        ),
-                        if (pet != null)
-                          TextSpan(
-                            text: '  ${pet.mood.label}',
-                            style: tt.labelMedium
-                                ?.copyWith(color: cs.onSurfaceVariant),
-                          ),
-                      ]),
+                    Text(
+                      title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
+                      style:
+                          tt.titleMedium?.copyWith(fontWeight: FontWeight.w800),
                     ),
-                    if (pet != null) ...[
-                      const SizedBox(height: 8),
-                      _MiniNeeds(pet: pet),
-                    ],
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 4),
                     Text(
                       status,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: tt.bodySmall?.copyWith(
+                      style: tt.bodyMedium?.copyWith(
                         color: statusColor,
-                        fontWeight:
-                            urgent != null || perfect ? FontWeight.w600 : null,
+                        fontWeight: urgent != null || perfect
+                            ? FontWeight.w700
+                            : FontWeight.w500,
                       ),
                     ),
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 10,
-                      runSpacing: 4,
-                      children: [
-                        _Chip('🪙 $coins'),
-                        if (coinsToday > 0) _Chip('+$coinsToday today'),
-                        _Chip('Lv ${state.level.level}'),
-                        if (streak > 0) _Chip('🔥 $streak'),
-                      ],
-                    ),
+                    ...[
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          _Pill(
+                            text: '🪙 $coins',
+                            color: const Color(0xFFD97706),
+                          ),
+                          if (streak > 0) ...[
+                            const SizedBox(width: 6),
+                            _Pill(
+                              text: '🔥 $streak',
+                              color: const Color(0xFFEA580C),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
+              Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
             ],
           ),
         ),
@@ -275,57 +296,26 @@ class _CardBody extends StatelessWidget {
   }
 }
 
-/// Four tiny need bars, so the card shows what the pet is missing at a
-/// glance.
-class _MiniNeeds extends StatelessWidget {
-  const _MiniNeeds({required this.pet});
-  final PetState pet;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Row(
-      children: [
-        for (final need in PetNeed.values) ...[
-          Text(need.emoji, style: const TextStyle(fontSize: 11)),
-          const SizedBox(width: 3),
-          Expanded(
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(3),
-              child: LinearProgressIndicator(
-                value: pet.need(need) / 100,
-                minHeight: 5,
-                backgroundColor: cs.outline.withValues(alpha: 0.35),
-                valueColor: AlwaysStoppedAnimation(_needColor(pet.need(need))),
-              ),
-            ),
-          ),
-          if (need != PetNeed.values.last) const SizedBox(width: 6),
-        ],
-      ],
-    );
-  }
-
-  static Color _needColor(double v) {
-    if (v >= 60) return const Color(0xFF10B981);
-    if (v >= lowNeed) return const Color(0xFFF59E0B);
-    return const Color(0xFFEF4444);
-  }
-}
-
-class _Chip extends StatelessWidget {
-  const _Chip(this.text);
+class _Pill extends StatelessWidget {
+  const _Pill({required this.text, required this.color});
   final String text;
+  final Color color;
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Text(
-      text,
-      style: TextStyle(
-        fontSize: 12,
-        fontWeight: FontWeight.w600,
-        color: cs.onSurfaceVariant,
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.13),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        text,
+        style: TextStyle(
+          fontSize: 12.5,
+          fontWeight: FontWeight.w800,
+          color: color,
+        ),
       ),
     );
   }

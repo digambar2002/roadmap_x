@@ -177,7 +177,10 @@ class StaleGoalNudge extends ConsumerWidget {
             Padding(
               padding: const EdgeInsets.only(left: 32, top: 2),
               child: Text(
-                'One small task keeps it alive. ${stale.pace.summary}.',
+                // Not the pace summary: "No progress… Ahead of schedule"
+                // read as a contradiction.
+                'One small task keeps it going. ${stale.pace.remaining} '
+                'left${stale.pace.tasksPerWeek > 0 ? ' · about ${stale.pace.tasksPerWeek} a week finishes on time' : ''}.',
                 style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
               ),
             ),

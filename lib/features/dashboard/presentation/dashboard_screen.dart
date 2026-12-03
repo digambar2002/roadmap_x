@@ -75,11 +75,6 @@ class DashboardScreen extends ConsumerWidget {
     final header = DashboardHeader(
       greeting: '${AppDateUtils.greeting()}, $userName',
       date: AppDateUtils.formatDateWithDay(now),
-      trailing: IconButton.filledTonal(
-        tooltip: 'Focus timer',
-        onPressed: () => context.push('/focus-timer'),
-        icon: const Icon(Icons.timer_outlined),
-      ),
     );
 
     // The companion and the perfect-day ring replace the old stat tiles:

@@ -80,9 +80,13 @@ void main() {
       child: const MaterialApp(home: Scaffold(body: WrapUpSheet())),
     ));
     await tester.pump();
-    await tester.tap(find.text('Wrap up'));
+    // Until a mood is picked the button says so and does nothing.
+    expect(find.text('Pick a face to wrap up'), findsOneWidget);
+    final button = tester.widget<FilledButton>(find.byType(FilledButton));
+    expect(button.onPressed, isNull);
+    await tester.tap(find.text(moodFaces.last));
     await tester.pump();
-    expect(find.textContaining('Pick a face'), findsOneWidget);
+    expect(find.text('Wrap up'), findsOneWidget);
     for (final face in moodFaces) {
       expect(find.text(face), findsOneWidget);
     }

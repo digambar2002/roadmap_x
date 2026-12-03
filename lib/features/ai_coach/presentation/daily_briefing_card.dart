@@ -1,11 +1,12 @@
 import 'package:flutter/material.dart';
-import 'package:flutter_animate/flutter_animate.dart';
-import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../../core/ai/ai_coach_service.dart';
 import '../providers/ai_coach_provider.dart';
+import 'coach_ui.dart';
 
+/// The body of today's briefing: headline, focus, quick win, risk and a tip.
+/// Rendered inside the Home briefing card; it has no surface of its own.
 class DailyBriefingCard extends ConsumerWidget {
   const DailyBriefingCard({super.key});
 
@@ -14,156 +15,77 @@ class DailyBriefingCard extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final briefingAsync = ref.watch(dailyBriefingProvider);
-    final hasAi = ref.watch(hasAiCoachProvider);
 
-    if (!hasAi) {
-      return _SetupPrompt(cs: cs, tt: tt);
-    }
-
-    return Container(
-      padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          colors: [
-            const Color(0xFF5B9CF6).withOpacity(0.18),
-            const Color(0xFFA78BFA).withOpacity(0.12),
-          ],
+    return briefingAsync.when(
+      loading: () => const Padding(
+        padding: EdgeInsets.symmetric(vertical: 24),
+        child: Center(
+          child: SizedBox(
+            width: 22,
+            height: 22,
+            child: CircularProgressIndicator(strokeWidth: 2),
+          ),
         ),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: cs.outline),
       ),
-      child: briefingAsync.when(
-        loading: () => const SizedBox(
-          height: 96,
-          child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
-        ),
-        error: (error, _) => _BriefingError(
-          message: error is AiCoachException ? error.message : error.toString(),
-          onRetry: () => ref.read(dailyBriefingProvider.notifier).refresh(),
-        ),
-        data: (briefing) {
-          if (briefing == null) {
-            return Text(
-              'Your daily briefing will appear here.',
+      error: (error, _) => _BriefingError(
+        message: error is AiCoachException ? error.message : error.toString(),
+        onRetry: () => ref.read(dailyBriefingProvider.notifier).refresh(),
+      ),
+      data: (briefing) {
+        if (briefing == null) {
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 8),
+            child: Text(
+              'Your briefing will appear here.',
               style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-            );
-          }
-          return _BriefingContent(briefing: briefing, tt: tt);
-        },
-      ),
-    ).animate().fadeIn(duration: 280.ms).slideY(begin: 0.04);
-  }
-}
-
-class _BriefingContent extends ConsumerWidget {
-  const _BriefingContent({required this.briefing, required this.tt});
-
-  final DailyBriefing briefing;
-  final TextTheme tt;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text('🤖', style: TextStyle(fontSize: 22)),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                'Daily Briefing',
-                style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+            Text(
+              briefing.headline,
+              style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+            ),
+            CoachLine(
+              icon: Icons.flag_rounded,
+              label: 'Focus',
+              value: briefing.focusTask,
+            ),
+            CoachLine(
+              icon: Icons.bolt_rounded,
+              label: 'Quick win',
+              value: briefing.quickWin,
+              color: const Color(0xFF22A55B),
+            ),
+            CoachLine(
+              icon: Icons.warning_amber_rounded,
+              label: 'Watch out',
+              value: briefing.risk,
+              color: const Color(0xFFE08A00),
+            ),
+            const SizedBox(height: 12),
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: cs.primary.withValues(alpha: 0.07),
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(Icons.lightbulb_outline_rounded,
+                      size: 18, color: cs.primary),
+                  const SizedBox(width: 8),
+                  Expanded(child: Text(briefing.coachTip, style: tt.bodySmall)),
+                ],
               ),
             ),
-            IconButton(
-              tooltip: 'Refresh briefing',
-              visualDensity: VisualDensity.compact,
-              onPressed: () =>
-                  ref.read(dailyBriefingProvider.notifier).refresh(),
-              icon: const Icon(Icons.refresh, size: 20),
-            ),
           ],
-        ),
-        const SizedBox(height: 8),
-        Text(
-          briefing.headline,
-          style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-        ),
-        const SizedBox(height: 10),
-        _BriefingRow(icon: '🎯', label: 'Focus', value: briefing.focusTask),
-        _BriefingRow(icon: '⚡', label: 'Quick win', value: briefing.quickWin),
-        _BriefingRow(icon: '⚠️', label: 'Risk', value: briefing.risk),
-        const SizedBox(height: 6),
-        Text('💡 ${briefing.coachTip}', style: tt.bodySmall),
-      ],
-    );
-  }
-}
-
-class _BriefingRow extends StatelessWidget {
-  const _BriefingRow({
-    required this.icon,
-    required this.label,
-    required this.value,
-  });
-
-  final String icon;
-  final String label;
-  final String value;
-
-  @override
-  Widget build(BuildContext context) {
-    final tt = Theme.of(context).textTheme;
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 4),
-      child: RichText(
-        text: TextSpan(
-          style: tt.bodySmall,
-          children: [
-            TextSpan(text: '$icon $label: '),
-            TextSpan(
-              text: value,
-              style: const TextStyle(fontWeight: FontWeight.w600),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SetupPrompt extends StatelessWidget {
-  const _SetupPrompt({required this.cs, required this.tt});
-
-  final ColorScheme cs;
-  final TextTheme tt;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: cs.surfaceVariant,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outline),
-      ),
-      child: Row(
-        children: [
-          const Text('🤖', style: TextStyle(fontSize: 22)),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              'Add your Gemini API key in Settings to unlock AI Coach — daily briefing, weekly review, chat & plan adjustments.',
-              style: tt.bodySmall,
-            ),
-          ),
-          TextButton(
-            onPressed: () => context.push('/settings'),
-            child: const Text('Setup'),
-          ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
@@ -177,16 +99,17 @@ class _BriefingError extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
     return Row(
       children: [
-        Icon(Icons.error_outline, color: cs.error, size: 20),
-        const SizedBox(width: 8),
+        Icon(Icons.cloud_off_rounded, color: cs.onSurfaceVariant, size: 20),
+        const SizedBox(width: 10),
         Expanded(
           child: Text(
             message,
             maxLines: 2,
             overflow: TextOverflow.ellipsis,
-            style: TextStyle(color: cs.error, fontSize: 13),
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
         ),
         TextButton(onPressed: onRetry, child: const Text('Retry')),

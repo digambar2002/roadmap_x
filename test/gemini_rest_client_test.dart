@@ -95,7 +95,7 @@ void main() {
     );
   });
 
-  test('404 says the model is not recognised, by name', () async {
+  test('404 says AI is temporarily unavailable', () async {
     final service = GeminiService(
       apiKey: 'KEY',
       model: 'gemini-9-ultra',
@@ -104,8 +104,8 @@ void main() {
     );
     await expectLater(
       service.structurePlan('Plan\n- a'),
-      throwsA(isA<GeminiException>()
-          .having((e) => e.message, 'message', contains('gemini-9-ultra'))),
+      throwsA(isA<GeminiException>().having(
+          (e) => e.message, 'message', contains('temporarily unavailable'))),
     );
   });
 
@@ -192,7 +192,30 @@ void main() {
     );
   });
 
-  test('a bad key is called out as a bad key', () async {
+  test('the app server\'s own limits are shown as the server words them',
+      () async {
+    final service = GeminiService(
+      apiKey: '',
+      model: 'gemini-3.8-flash',
+      httpClient: MockClient((_) async => json({
+            'error': {
+              'code': 429,
+              'status': 'RESOURCE_EXHAUSTED',
+              'message': "You've used today's AI requests.",
+              'details': [
+                {'quotaId': 'RoadmapX:daily'},
+              ],
+            },
+          }, 429)),
+    );
+    await expectLater(
+      service.structurePlan('Plan\n- a'),
+      throwsA(isA<GeminiException>().having(
+          (e) => e.message, 'message', "You've used today's AI requests.")),
+    );
+  });
+
+  test('a key problem is not blamed on the user', () async {
     final service = GeminiService(
       apiKey: 'nope',
       model: 'gemini-3.8-flash',
@@ -202,7 +225,7 @@ void main() {
     await expectLater(
       service.structurePlan('Plan\n- a'),
       throwsA(isA<GeminiException>().having(
-          (e) => e.message, 'message', contains('API key was rejected'))),
+          (e) => e.message, 'message', contains("isn't available right now"))),
     );
   });
 }

@@ -200,6 +200,11 @@ class GeminiRestClient {
   }
 }
 
+/// A refusal from the app's own server (AI switched off, account blocked,
+/// or one of the admin-set limits), as opposed to one from Google. Its
+/// message is already written for the user.
+bool isAppQuotaError(GeminiApiException e) => e.details.contains('RoadmapX:');
+
 /// What to tell the user about a failed call, and whether the free model
 /// should be tried instead.
 enum GeminiFailure {
@@ -244,10 +249,12 @@ String geminiFailureMessage(
         GeminiFailure f, GeminiApiException e, String model) =>
     switch (f) {
       GeminiFailure.modelNotFound =>
-        'Gemini doesn\'t recognise the model "$model" for this API key. '
-            'Pick another model in Settings → AI coach.',
-      GeminiFailure.badKey =>
-        'Your Gemini API key was rejected. Check it in Settings → AI coach.',
+        'AI is temporarily unavailable. Please try again later.',
+      // 401 from our server ("Session expired. Sign in again.") is worth
+      // showing; anything else would be a key problem the user can't fix.
+      GeminiFailure.badKey => e.httpStatus == 401 && e.message.isNotEmpty
+          ? e.message
+          : 'AI isn\'t available right now. Please try again later.',
       GeminiFailure.overloaded =>
         'Gemini is busy right now. Try again in a minute.',
       GeminiFailure.truncated =>

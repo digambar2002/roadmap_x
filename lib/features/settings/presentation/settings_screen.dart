@@ -1,35 +1,31 @@
-import 'dart:convert';
-import 'dart:io';
-
-import 'package:file_picker/file_picker.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
-import 'package:url_launcher/url_launcher.dart';
 
-import '../../../core/services/backup_service.dart';
-import '../../../core/services/shared_preferences_provider.dart';
+import '../../../core/ai/ai_access.dart';
 import '../../../core/gamification/gamification_service.dart';
-import '../../../core/services/data_export_service.dart';
-import '../../../core/services/notification_service.dart';
-import '../../../shared/widgets/confirmation_dialog.dart';
-import '../../analytics/providers/activity_provider.dart';
-import '../providers/backup_provider.dart';
-import '../providers/ai_settings_provider.dart';
-import '../../habits/providers/habit_provider.dart';
-import '../providers/settings_provider.dart';
 import '../../../core/layout/adaptive_page.dart';
-import '../../../core/layout/adaptive_sheet.dart';
 import '../../../core/layout/breakpoints.dart';
-import '../../tasks/data/task_repository.dart';
-import '../../goals/data/goal_repository.dart';
-import '../../schedule/data/schedule_repository.dart';
 import '../../../core/services/local_changes.dart';
+import '../../../core/services/notification_service.dart';
+import '../../../core/services/shared_preferences_provider.dart';
+import '../../../core/services/sound_service.dart';
 import '../../../core/theme/app_theme.dart';
 import '../../../core/theme/colors.dart';
-import '../../../core/services/sound_service.dart';
+import '../../../shared/widgets/confirmation_dialog.dart';
+import '../../../shared/widgets/grouped_list.dart';
+import '../../goals/data/goal_repository.dart';
+import '../../premium/providers/premium_provider.dart';
 import '../../ritual/data/ritual_settings.dart';
-import '../../../core/ai/ai_access.dart';
+import '../../share/data/weekly_recap_settings.dart';
+import '../../schedule/data/schedule_repository.dart';
+import '../../tasks/data/task_repository.dart';
+import '../../ai_coach/presentation/coach_ui.dart';
+import '../providers/settings_provider.dart';
 
+/// The app's own preferences. Account, Premium and sign-out live on the Me
+/// tab; nothing here needs an account.
 class SettingsScreen extends ConsumerWidget {
   const SettingsScreen({super.key});
 
@@ -61,99 +57,116 @@ class SettingsScreen extends ConsumerWidget {
               60,
             ),
             children: [
-              // Account, Premium, habits and schedule live on the Me tab.
-              // This screen is only the app's own settings.
-
               // ── Appearance ───────────────────────────────
-              const _SectionHeader('Appearance'),
-              _ThemeTile(
-                current: settings.themeMode,
-                onChanged: notifier.setThemeMode,
+              const SectionLabel('Appearance'),
+              GroupCard(
+                children: [
+                  _ThemeRow(
+                    current: settings.themeMode,
+                    onChanged: notifier.setThemeMode,
+                  ),
+                  if (settings.themeMode != 'light')
+                    _DarkModeStyleRows(
+                      current: settings.darkModeStyle,
+                      onChanged: notifier.setDarkModeStyle,
+                    ),
+                  const _SoundSwitch(),
+                ],
               ),
-              if (settings.themeMode != 'light') ...[
-                const SizedBox(height: 10),
-                _DarkModeStyleTile(
-                  current: settings.darkModeStyle,
-                  onChanged: notifier.setDarkModeStyle,
-                ),
+
+              const GroupGap(),
+
+              // ── Reminders ────────────────────────────────
+              const SectionLabel('Reminders'),
+              const _NotificationStatusBanner(),
+              GroupCard(
+                children: [
+                  GroupSwitchTile(
+                    icon: Icons.notifications_outlined,
+                    title: 'Daily reminder',
+                    subtitle: 'A nudge to check on your goals',
+                    value: settings.dailyReminderEnabled,
+                    onChanged: (v) => _toggleDailyReminder(context, ref, v),
+                  ),
+                  GroupSwitchTile(
+                    icon: Icons.task_alt_rounded,
+                    title: 'Task due alerts',
+                    subtitle: 'When tasks are due or overdue',
+                    value: settings.taskDueNotificationsEnabled,
+                    onChanged: (value) async {
+                      await notifier.setTaskDueNotificationsEnabled(value);
+                      final tasks = await TaskRepository.instance.getAll();
+                      await NotificationService.instance
+                          .syncTaskDueNotifications(
+                        tasks,
+                        enabled: value,
+                        interactive: true,
+                        reminderHour: settings.dailyReminderHour,
+                        reminderMinute: settings.dailyReminderMinute,
+                      );
+                    },
+                  ),
+                  if (settings.dailyReminderEnabled ||
+                      settings.taskDueNotificationsEnabled)
+                    _TimeTile(
+                      icon: Icons.access_time_rounded,
+                      title: 'Reminder time',
+                      subtitle: 'Daily nudge and due-today alerts',
+                      minutes: settings.dailyReminderHour * 60 +
+                          settings.dailyReminderMinute,
+                      onPicked: (m) async {
+                        final hour = m ~/ 60, minute = m % 60;
+                        await notifier.setDailyReminderTime(hour, minute);
+                        if (settings.dailyReminderEnabled) {
+                          await NotificationService.instance
+                              .scheduleDailyReminder(
+                            hour: hour,
+                            minute: minute,
+                            interactive: true,
+                          );
+                        }
+                      },
+                    ),
+                  const _RitualRows(),
+                  const _WeeklyRecapSwitch(),
+                  const _CompanionReminderSwitch(),
+                ],
+              ),
+              if (kDebugMode) ...[
+                const SizedBox(height: 12),
+                const _NotificationTestButtons(),
               ],
 
-              const SizedBox(height: 10),
-              const _SoundTile(),
-
-              const SizedBox(height: 24),
-
-              // ── Notifications ────────────────────────────
-              const _SectionHeader('Notifications'),
-              _NotificationTile(
-                enabled: settings.dailyReminderEnabled,
-                reminderHour: settings.dailyReminderHour,
-                reminderMinute: settings.dailyReminderMinute,
-                taskDueNotificationsEnabled:
-                    settings.taskDueNotificationsEnabled,
-                // Each of these does two things: store the preference *and*
-                // reschedule the OS notifications. Wiring the setters straight
-                // through would save the toggle and leave the alarms wrong.
-                onChanged: (value) => _toggleDailyReminder(context, ref, value),
-                onReminderTimeChanged: (hour, minute) async {
-                  await notifier.setDailyReminderTime(hour, minute);
-                  if (settings.dailyReminderEnabled) {
-                    await NotificationService.instance.scheduleDailyReminder(
-                      hour: hour,
-                      minute: minute,
-                      interactive: true,
-                    );
-                  }
-                },
-                onTaskDueNotificationsChanged: (value) async {
-                  await notifier.setTaskDueNotificationsEnabled(value);
-                  final tasks = await TaskRepository.instance.getAll();
-                  await NotificationService.instance.syncTaskDueNotifications(
-                    tasks,
-                    enabled: value,
-                    interactive: true,
-                    reminderHour: settings.dailyReminderHour,
-                    reminderMinute: settings.dailyReminderMinute,
-                  );
-                },
-              ),
-              const SizedBox(height: 10),
-              const _RitualRemindersTile(),
-              const SizedBox(height: 10),
-              const _CompanionReminderTile(),
-
-              const SizedBox(height: 24),
+              const GroupGap(),
 
               // ── AI ───────────────────────────────────────
-              const _SectionHeader('AI coach'),
-              const _AiConfigurationTile(),
+              const SectionLabel('AI coach'),
+              const SurfaceCard(child: _AiUsage()),
 
-              const SizedBox(height: 24),
+              const GroupGap(),
 
               // ── Data ─────────────────────────────────────
-              const _SectionHeader('Data'),
-              const _BackupSection(),
-              const SizedBox(height: 8),
-              _ActionTile(
-                label: 'Import backup file',
-                subtitle: 'Restore from a saved roadmapx_backup.json file.',
-                icon: Icons.download_outlined,
-                onTap: () => _importFromFile(context, ref),
+              const SectionLabel('Data'),
+              GroupCard(
+                children: [
+                  GroupTile(
+                    icon: Icons.delete_forever_outlined,
+                    title: 'Clear all data',
+                    subtitle: 'Delete every goal, milestone, task and '
+                        'schedule item',
+                    destructive: true,
+                    showChevron: false,
+                    onTap: () => _clearAll(context, ref),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              _DangerTile(
-                label: 'Clear all data',
-                subtitle: 'Delete every goal, milestone and task.',
-                icon: Icons.delete_forever_outlined,
-                color: cs.error,
-                onTap: () => _clearAll(context, ref),
-              ),
+              const _DataFootnote(),
 
-              const SizedBox(height: 24),
+              const GroupGap(),
 
               // ── About ────────────────────────────────────
-              const _SectionHeader('About'),
-              _AboutTile(),
+              const SectionLabel('About'),
+              const _AboutCard(),
             ],
           ),
         ),
@@ -164,10 +177,10 @@ class SettingsScreen extends ConsumerWidget {
   Future<void> _clearAll(BuildContext context, WidgetRef ref) async {
     final ok1 = await ConfirmationDialog.show(
       context,
-      title: 'Clear All Data?',
-      message:
-          'This will permanently delete all your goals, milestones, tasks and schedule items. This cannot be undone.',
-      confirmLabel: 'Delete All',
+      title: 'Clear all data?',
+      message: 'This permanently deletes all your goals, milestones, tasks '
+          'and schedule items. This cannot be undone.',
+      confirmLabel: 'Delete all',
     );
     if (!ok1 || !context.mounted) return;
 
@@ -181,14 +194,12 @@ class SettingsScreen extends ConsumerWidget {
 
     // Soft deletes, not clear(): a hard wipe never reaches the server or
     // other devices, so with sync on everything came straight back.
-    await BackupService.instance.withoutScheduling(() async {
-      for (final goal in await GoalRepository.instance.getAll()) {
-        await GoalRepository.instance.delete(goal.id);
-      }
-      for (final item in await ScheduleRepository.instance.getAll()) {
-        await ScheduleRepository.instance.delete(item.id);
-      }
-    });
+    for (final goal in await GoalRepository.instance.getAll()) {
+      await GoalRepository.instance.delete(goal.id);
+    }
+    for (final item in await ScheduleRepository.instance.getAll()) {
+      await ScheduleRepository.instance.delete(item.id);
+    }
     await LocalChanges.instance.notify();
 
     // Drop notifications scheduled for the records that no longer exist.
@@ -237,183 +248,60 @@ class SettingsScreen extends ConsumerWidget {
     await NotificationService.instance.cancelDailyReminder();
     await notifier.setDailyReminderEnabled(false);
   }
-
-  Future<void> _importFromFile(BuildContext context, WidgetRef ref) async {
-    try {
-      // Open system file manager for the user to pick a JSON file
-      final result = await FilePicker.platform.pickFiles(
-        type: FileType.custom,
-        allowedExtensions: ['json'],
-        allowMultiple: false,
-      );
-
-      if (result == null || result.files.isEmpty) return; // User cancelled
-
-      final pickedFile = result.files.first;
-      String? content;
-
-      // file_picker gives bytes on all platforms; on mobile path may also be set
-      if (pickedFile.bytes != null) {
-        // Backups are written as UTF-8; decoding byte-by-byte would turn
-        // every emoji and non-ASCII character into mojibake.
-        content = utf8.decode(pickedFile.bytes!);
-      } else if (pickedFile.path != null) {
-        content = await _readFile(pickedFile.path!);
-      }
-
-      if (content == null || content.trim().isEmpty) {
-        if (context.mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            const SnackBar(
-                content: Text('Selected file is empty or unreadable.')),
-          );
-        }
-        return;
-      }
-
-      final result2 = await BackupService.instance.withoutScheduling(
-        () => DataExportService.instance.importFromJson(content!),
-      );
-      await BackupService.instance.restorePreferences(result2.preferences);
-      // Imported tasks need their widget entry and due alerts right away,
-      // not on the next resume.
-      await LocalChanges.instance.notify();
-      if (!context.mounted) return;
-      // Refresh everything that caches preference-backed state.
-      _invalidateRestoredProviders(ref);
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(
-              'Imported ${result2.counts.total} records with settings.',
-            ),
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Import failed: $e')),
-        );
-      }
-    }
-  }
-
-  Future<String?> _readFile(String path) async {
-    try {
-      final file = File(path);
-      if (await file.exists()) return file.readAsString();
-    } catch (_) {}
-    return null;
-  }
 }
 
-/// Rebuilds everything a restore or import can change, so the new data is
-/// visible immediately instead of after an app restart.
-void _invalidateRestoredProviders(WidgetRef ref) {
-  ref.invalidate(settingsProvider);
-  ref.invalidate(aiSettingsNotifierProvider);
-  ref.invalidate(habitsProvider);
-  ref.invalidate(todayHabitChecksProvider);
-  ref.read(habitActivityTickProvider.notifier).state++;
-  bumpActivityTick(ref);
-}
+// ── Appearance ────────────────────────────────────────────
 
-class _SectionHeader extends StatelessWidget {
-  final String title;
-  const _SectionHeader(this.title);
+class _ThemeRow extends StatelessWidget {
+  const _ThemeRow({required this.current, required this.onChanged});
+  final String current;
+  final ValueChanged<String> onChanged;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.only(bottom: 8),
-      child: Text(
-        title.toUpperCase(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          color: cs.onSurfaceVariant,
-          letterSpacing: 1.2,
-        ),
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
+      child: Row(
+        children: [
+          Icon(Icons.palette_outlined, color: cs.primary),
+          const SizedBox(width: 16),
+          const Expanded(
+            child: Text('Theme', style: TextStyle(fontWeight: FontWeight.w600)),
+          ),
+          SegmentedButton<String>(
+            showSelectedIcon: false,
+            style: const ButtonStyle(visualDensity: VisualDensity.compact),
+            segments: const [
+              ButtonSegment(
+                value: 'light',
+                icon: Icon(Icons.light_mode_outlined, size: 18),
+                tooltip: 'Light',
+              ),
+              ButtonSegment(
+                value: 'dark',
+                icon: Icon(Icons.dark_mode_outlined, size: 18),
+                tooltip: 'Dark',
+              ),
+              ButtonSegment(
+                value: 'system',
+                icon: Icon(Icons.brightness_auto_outlined, size: 18),
+                tooltip: 'System',
+              ),
+            ],
+            selected: {current},
+            onSelectionChanged: (s) => onChanged(s.first),
+          ),
+        ],
       ),
     );
   }
 }
 
-/// Material-backed surface for settings cards so ListTile ink/splash renders.
-class _SettingsSurface extends StatelessWidget {
-  const _SettingsSurface({
-    required this.child,
-    this.padding,
-  });
-
-  final Widget child;
-  final EdgeInsetsGeometry? padding;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outline),
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(14),
-        child: Material(
-          color: cs.surfaceContainerHighest,
-          child: padding == null
-              ? child
-              : Padding(padding: padding!, child: child),
-        ),
-      ),
-    );
-  }
-}
-
-// ── Name field ────────────────────────────────────────────
-
-// ── Theme tile ────────────────────────────────────────────
-
-class _ThemeTile extends StatelessWidget {
+class _DarkModeStyleRows extends StatelessWidget {
+  const _DarkModeStyleRows({required this.current, required this.onChanged});
   final String current;
   final ValueChanged<String> onChanged;
-  const _ThemeTile({required this.current, required this.onChanged});
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    const modes = ['dark', 'light', 'system'];
-    const labels = ['Dark', 'Light', 'System'];
-    const icons = [
-      Icons.dark_mode_outlined,
-      Icons.light_mode_outlined,
-      Icons.phone_android_outlined
-    ];
-
-    return _SettingsSurface(
-      child: Column(
-        children: List.generate(modes.length, (i) {
-          final selected = current == modes[i];
-          return ListTile(
-            leading: Icon(icons[i],
-                color: selected ? cs.primary : cs.onSurfaceVariant),
-            title: Text(labels[i]),
-            trailing:
-                selected ? Icon(Icons.check_circle, color: cs.primary) : null,
-            onTap: () => onChanged(modes[i]),
-          );
-        }),
-      ),
-    );
-  }
-}
-
-class _DarkModeStyleTile extends StatelessWidget {
-  final String current;
-  final ValueChanged<String> onChanged;
-  const _DarkModeStyleTile({required this.current, required this.onChanged});
 
   @override
   Widget build(BuildContext context) {
@@ -422,223 +310,316 @@ class _DarkModeStyleTile extends StatelessWidget {
 
     final styles = [
       (
-        key: DarkModeStyle.charcoal.key,
-        title: DarkModeStyle.charcoal.label,
-        subtitle: DarkModeStyle.charcoal.description,
+        style: DarkModeStyle.charcoal,
         swatch: AppColors.charcoalDarkBackground,
         border: AppColors.charcoalDarkBorder,
       ),
       (
-        key: DarkModeStyle.classic.key,
-        title: DarkModeStyle.classic.label,
-        subtitle: DarkModeStyle.classic.description,
+        style: DarkModeStyle.classic,
         swatch: AppColors.classicDarkBackground,
         border: AppColors.classicDarkBorder,
       ),
       (
-        key: DarkModeStyle.oled.key,
-        title: DarkModeStyle.oled.label,
-        subtitle: DarkModeStyle.oled.description,
+        style: DarkModeStyle.oled,
         swatch: AppColors.oledDarkBackground,
         border: AppColors.oledDarkBorder,
       ),
     ];
 
-    return _SettingsSurface(
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(56, 10, 16, 12),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
-            child: Text(
-              'Dark Mode Style',
-              style: tt.labelLarge?.copyWith(
-                fontWeight: FontWeight.w600,
-                color: cs.onSurfaceVariant,
-              ),
-            ),
+          Text(
+            'Dark style',
+            style: tt.labelMedium?.copyWith(color: cs.onSurfaceVariant),
           ),
-          for (final item in styles) ...[
-            ListTile(
-              leading: Container(
-                width: 28,
-                height: 28,
-                decoration: BoxDecoration(
-                  color: item.swatch,
-                  shape: BoxShape.circle,
-                  border: Border.all(color: item.border, width: 2),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final item in styles) ...[
+                Expanded(
+                  child: _SwatchChoice(
+                    label: item.style.shortLabel,
+                    swatch: item.swatch,
+                    border: item.border,
+                    selected: current == item.style.key,
+                    onTap: () => onChanged(item.style.key),
+                  ),
                 ),
-              ),
-              title: Text(item.title,
-                  style: const TextStyle(fontWeight: FontWeight.w500)),
-              subtitle: Text(item.subtitle,
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-              trailing: current == item.key
-                  ? Icon(Icons.check_circle, color: cs.primary)
-                  : null,
-              onTap: () => onChanged(item.key),
-            ),
-          ],
+                if (item != styles.last) const SizedBox(width: 8),
+              ],
+            ],
+          ),
         ],
       ),
     );
   }
 }
 
-// ── Non-negotiables editor ────────────────────────────────
-
-class _NotificationTile extends StatelessWidget {
-  final bool enabled;
-  final int reminderHour;
-  final int reminderMinute;
-  final bool taskDueNotificationsEnabled;
-  final ValueChanged<bool> onChanged;
-  final void Function(int hour, int minute) onReminderTimeChanged;
-  final ValueChanged<bool> onTaskDueNotificationsChanged;
-
-  const _NotificationTile({
-    required this.enabled,
-    required this.reminderHour,
-    required this.reminderMinute,
-    required this.taskDueNotificationsEnabled,
-    required this.onChanged,
-    required this.onReminderTimeChanged,
-    required this.onTaskDueNotificationsChanged,
+class _SwatchChoice extends StatelessWidget {
+  const _SwatchChoice({
+    required this.label,
+    required this.swatch,
+    required this.border,
+    required this.selected,
+    required this.onTap,
   });
 
-  void _showTestNotification(BuildContext context) async {
-    try {
-      final sent = await NotificationService.instance.showTestNotification();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(sent
-                ? 'Test notification sent! Check your device.'
-                : 'Notifications are disabled for RoadmapX in system settings.'),
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Test failed: $e')),
-        );
-      }
-    }
-  }
-
-  void _showTestScheduledNotification(BuildContext context) async {
-    try {
-      final sent =
-          await NotificationService.instance.showTestScheduledNotification();
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text(sent
-                ? 'Scheduled test set! It should appear in 10 seconds, even with the app closed.'
-                : 'Notifications are disabled for RoadmapX in system settings.'),
-            duration: const Duration(seconds: 3),
-          ),
-        );
-      }
-    } catch (e) {
-      if (context.mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Scheduled test failed: $e')),
-        );
-      }
-    }
-  }
+  final String label;
+  final Color swatch;
+  final Color border;
+  final bool selected;
+  final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final formattedTime =
-        TimeOfDay(hour: reminderHour, minute: reminderMinute).format(context);
-
-    return _SettingsSurface(
-      child: Column(
-        children: [
-          SwitchListTile(
-            secondary:
-                Icon(Icons.notifications_outlined, color: cs.onSurfaceVariant),
-            title: const Text('Daily Reminder'),
-            subtitle: const Text('Get a daily nudge to check on your goals.'),
-            value: enabled,
-            onChanged: onChanged,
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 8),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? cs.primary : cs.outline,
+            width: selected ? 2 : 1,
           ),
-          ListTile(
-            leading: Icon(Icons.access_time, color: cs.onSurfaceVariant),
-            title: const Text('Reminder time'),
-            subtitle: Text(formattedTime),
-            onTap: () async {
-              final picked = await showTimePicker(
-                context: context,
-                initialTime: TimeOfDay(
-                  hour: reminderHour,
-                  minute: reminderMinute,
-                ),
-              );
-              if (picked != null) {
-                onReminderTimeChanged(picked.hour, picked.minute);
-              }
+        ),
+        child: Column(
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: swatch,
+                shape: BoxShape.circle,
+                border: Border.all(color: border, width: 2),
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// On/off for every sound effect in the app.
+class _SoundSwitch extends StatefulWidget {
+  const _SoundSwitch();
+
+  @override
+  State<_SoundSwitch> createState() => _SoundSwitchState();
+}
+
+class _SoundSwitchState extends State<_SoundSwitch> {
+  bool _enabled = SoundService.instance.enabled;
+
+  @override
+  Widget build(BuildContext context) {
+    return GroupSwitchTile(
+      icon: Icons.volume_up_outlined,
+      title: 'Sound effects',
+      subtitle: 'Pet sounds, coins and celebrations',
+      value: _enabled,
+      onChanged: (value) async {
+        setState(() => _enabled = value);
+        await SoundService.instance.setEnabled(value);
+      },
+    );
+  }
+}
+
+// ── Reminders ─────────────────────────────────────────────
+
+/// A row that opens a time picker; shows the time on the right.
+class _TimeTile extends StatelessWidget {
+  const _TimeTile({
+    required this.icon,
+    required this.title,
+    required this.minutes,
+    required this.onPicked,
+    this.subtitle,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final int minutes;
+  final ValueChanged<int> onPicked;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final time = TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60);
+    return GroupTile(
+      icon: icon,
+      title: title,
+      subtitle: subtitle,
+      trailing: Text(
+        time.format(context),
+        style: TextStyle(color: cs.primary, fontWeight: FontWeight.w700),
+      ),
+      onTap: () async {
+        final picked =
+            await showTimePicker(context: context, initialTime: time);
+        if (picked != null) onPicked(picked.hour * 60 + picked.minute);
+      },
+    );
+  }
+}
+
+/// Morning "plan your day" and evening "wrap up" reminders.
+class _RitualRows extends ConsumerStatefulWidget {
+  const _RitualRows();
+
+  @override
+  ConsumerState<_RitualRows> createState() => _RitualRowsState();
+}
+
+class _RitualRowsState extends ConsumerState<_RitualRows> {
+  @override
+  Widget build(BuildContext context) {
+    final prefs = ref.watch(sharedPreferencesProvider);
+    final morningOn = RitualSettings.morningEnabled(prefs);
+    final eveningOn = RitualSettings.eveningEnabled(prefs);
+    final morningAt = RitualSettings.morningAt(prefs);
+    final eveningAt = RitualSettings.eveningAt(prefs);
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GroupSwitchTile(
+          icon: Icons.wb_sunny_outlined,
+          title: 'Morning plan',
+          subtitle: 'Pick your top 3 for the day',
+          value: morningOn,
+          onChanged: (v) async {
+            await RitualSettings.setMorning(prefs, enabled: v);
+            setState(() {});
+          },
+        ),
+        if (morningOn)
+          _TimeTile(
+            icon: Icons.schedule_rounded,
+            title: 'Morning time',
+            minutes: morningAt,
+            onPicked: (m) async {
+              await RitualSettings.setMorning(prefs, minutes: m);
+              setState(() {});
             },
           ),
-          SwitchListTile(
-            secondary: Icon(Icons.task_alt, color: cs.onSurfaceVariant),
-            title: const Text('Task due notifications'),
-            subtitle: const Text('Receive alerts for due and overdue tasks.'),
-            value: taskDueNotificationsEnabled,
-            onChanged: onTaskDueNotificationsChanged,
+        const GroupDivider(),
+        GroupSwitchTile(
+          icon: Icons.nightlight_outlined,
+          title: 'Evening wrap-up',
+          subtitle: 'Close the day and plan tomorrow',
+          value: eveningOn,
+          onChanged: (v) async {
+            await RitualSettings.setEvening(prefs, enabled: v);
+            setState(() {});
+          },
+        ),
+        if (eveningOn)
+          _TimeTile(
+            icon: Icons.schedule_rounded,
+            title: 'Evening time',
+            minutes: eveningAt,
+            onPicked: (m) async {
+              await RitualSettings.setEvening(prefs, minutes: m);
+              setState(() {});
+            },
           ),
-          const _NotificationStatusRow(),
-          Padding(
-            padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
-            child: Column(
-              children: [
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showTestNotification(context),
-                    icon: const Icon(Icons.notifications_active, size: 18),
-                    label: const Text('Test: Immediate Alert'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () => _showTestScheduledNotification(context),
-                    icon: const Icon(Icons.schedule, size: 18),
-                    label: const Text('Test: Scheduled (10 sec)'),
-                    style: OutlinedButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 10),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
+      ],
+    );
+  }
+}
+
+/// Sunday-evening "week in review" reminder that opens the share card.
+class _WeeklyRecapSwitch extends ConsumerStatefulWidget {
+  const _WeeklyRecapSwitch();
+
+  @override
+  ConsumerState<_WeeklyRecapSwitch> createState() => _WeeklyRecapSwitchState();
+}
+
+class _WeeklyRecapSwitchState extends ConsumerState<_WeeklyRecapSwitch> {
+  late bool _enabled =
+      WeeklyRecapSettings.enabled(ref.read(sharedPreferencesProvider));
+
+  @override
+  Widget build(BuildContext context) {
+    return GroupSwitchTile(
+      icon: Icons.insights_rounded,
+      title: 'Weekly recap',
+      subtitle: 'Sunday evening: your week in review, ready to share',
+      value: _enabled,
+      onChanged: (value) async {
+        setState(() => _enabled = value);
+        await WeeklyRecapSettings.setEnabled(
+            ref.read(sharedPreferencesProvider), value);
+      },
+    );
+  }
+}
+
+/// On/off for the pet's reminder when a need is about to run low.
+class _CompanionReminderSwitch extends ConsumerStatefulWidget {
+  const _CompanionReminderSwitch();
+
+  @override
+  ConsumerState<_CompanionReminderSwitch> createState() =>
+      _CompanionReminderSwitchState();
+}
+
+class _CompanionReminderSwitchState
+    extends ConsumerState<_CompanionReminderSwitch> {
+  late bool _enabled = ref
+          .read(sharedPreferencesProvider)
+          .getBool(GamificationService.remindersKey) ??
+      true;
+
+  @override
+  Widget build(BuildContext context) {
+    return GroupSwitchTile(
+      icon: Icons.pets_outlined,
+      title: 'Pet reminders',
+      subtitle: 'When your pet is about to get hungry, thirsty or bored',
+      value: _enabled,
+      onChanged: (value) async {
+        setState(() => _enabled = value);
+        await ref
+            .read(sharedPreferencesProvider)
+            .setBool(GamificationService.remindersKey, value);
+        await GamificationService.instance.syncNudge();
+      },
     );
   }
 }
 
 /// Surfaces the two OS-level states that silently break reminders:
 /// notifications disabled for the app, and (Android 12+) exact alarms denied.
-class _NotificationStatusRow extends StatefulWidget {
-  const _NotificationStatusRow();
+class _NotificationStatusBanner extends StatefulWidget {
+  const _NotificationStatusBanner();
 
   @override
-  State<_NotificationStatusRow> createState() => _NotificationStatusRowState();
+  State<_NotificationStatusBanner> createState() =>
+      _NotificationStatusBannerState();
 }
 
-class _NotificationStatusRowState extends State<_NotificationStatusRow>
+class _NotificationStatusBannerState extends State<_NotificationStatusBanner>
     with WidgetsBindingObserver {
   NotificationStatus? _status;
 
@@ -674,14 +655,15 @@ class _NotificationStatusRowState extends State<_NotificationStatusRow>
     if (status == null || !status.supported) return const SizedBox.shrink();
     final cs = Theme.of(context).colorScheme;
 
+    final Widget tile;
+    final Color tone;
     if (!status.enabled) {
-      return ListTile(
+      tone = cs.error;
+      tile = ListTile(
         leading: Icon(Icons.notifications_off_outlined, color: cs.error),
         title: const Text('Notifications are blocked'),
-        subtitle: const Text(
-          'Allow notifications for RoadmapX in system settings, then return here.',
-        ),
-        trailing: TextButton(
+        subtitle: const Text('None of the reminders below can arrive.'),
+        trailing: FilledButton.tonal(
           onPressed: () async {
             await NotificationService.instance.requestPermission();
             await _refresh();
@@ -689,16 +671,13 @@ class _NotificationStatusRowState extends State<_NotificationStatusRow>
           child: const Text('Allow'),
         ),
       );
-    }
-
-    if (!status.exactAlarms) {
-      return ListTile(
+    } else if (!status.exactAlarms) {
+      tone = cs.tertiary;
+      tile = ListTile(
         leading: Icon(Icons.alarm_off_outlined, color: cs.tertiary),
         title: const Text('Exact timing is off'),
-        subtitle: const Text(
-          'Reminders may arrive late. Allow "Alarms & reminders" for RoadmapX.',
-        ),
-        trailing: TextButton(
+        subtitle: const Text('Reminders may arrive late.'),
+        trailing: FilledButton.tonal(
           onPressed: () async {
             await NotificationService.instance.openExactAlarmSettings();
             await _refresh();
@@ -706,571 +685,250 @@ class _NotificationStatusRowState extends State<_NotificationStatusRow>
           child: const Text('Fix'),
         ),
       );
+    } else {
+      return const SizedBox.shrink();
     }
 
-    return const SizedBox.shrink();
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 12),
+      child: SurfaceCard(tone: tone, child: tile),
+    );
   }
 }
 
-// ── Action tile ───────────────────────────────────────────
+/// Fire-a-notification-now buttons for checking the platform setup. Debug
+/// builds only: to a user they read as broken features.
+class _NotificationTestButtons extends StatelessWidget {
+  const _NotificationTestButtons();
 
-class _BackupSection extends ConsumerWidget {
-  const _BackupSection();
+  Future<void> _run(
+    BuildContext context,
+    Future<bool> Function() send,
+    String okMessage,
+  ) async {
+    String message;
+    try {
+      message = await send()
+          ? okMessage
+          : 'Notifications are disabled for RoadmapX in system settings.';
+    } catch (e) {
+      message = 'Test failed: $e';
+    }
+    if (context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(message)));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _run(
+              context,
+              NotificationService.instance.showTestNotification,
+              'Test notification sent.',
+            ),
+            icon: const Icon(Icons.bug_report_outlined, size: 18),
+            label: const Text('Test now'),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: OutlinedButton.icon(
+            onPressed: () => _run(
+              context,
+              NotificationService.instance.showTestScheduledNotification,
+              'Scheduled — it should appear in 10 seconds.',
+            ),
+            icon: const Icon(Icons.timer_outlined, size: 18),
+            label: const Text('Test in 10s'),
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+// ── AI coach ──────────────────────────────────────────────
+
+/// What the coach costs this account: requests used today and this month,
+/// against the limits the admin set. No key to manage — AI runs on the app's
+/// server.
+class _AiUsage extends ConsumerWidget {
+  const _AiUsage();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final cs = Theme.of(context).colorScheme;
-    final backupAsync = ref.watch(backupProvider);
-    final notifier = ref.read(backupProvider.notifier);
-    final isBusy = backupAsync.valueOrNull?.isBusy ?? false;
+    final tt = Theme.of(context).textTheme;
 
-    return _SettingsSurface(
-      padding: const EdgeInsets.all(14),
+    if (ref.watch(aiAccessProvider) == AiAccess.none) {
+      return GroupTile(
+        icon: Icons.auto_awesome_outlined,
+        title: 'AI coach',
+        subtitle: 'Daily briefings, weekly reviews and AI plans — Premium',
+        trailing: const ProBadge(),
+        onTap: () => showCoachUnlockSheet(context),
+      );
+    }
+
+    final status = ref.watch(aiUsageStatusProvider);
+    return Padding(
+      padding: const EdgeInsets.all(16),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
-            'Backup & Restore',
-            style: TextStyle(fontWeight: FontWeight.w700),
+          const CoachHeader(
+            title: 'AI coach',
+            subtitle: 'Included with Premium',
           ),
-          const SizedBox(height: 6),
-          Text(
-            'Create a backup now or restore the latest backup.',
-            style: TextStyle(color: cs.onSurfaceVariant),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: FilledButton.tonalIcon(
-                  onPressed: isBusy
-                      ? null
-                      : () async {
-                          final path = await notifier.createBackupNow();
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                path == null
-                                    ? 'Backup failed.'
-                                    : 'Backup saved: $path',
-                              ),
-                            ),
-                          );
-                        },
-                  icon: const Icon(Icons.backup_outlined),
-                  label: const Text('Backup Now'),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: OutlinedButton.icon(
-                  onPressed: isBusy
-                      ? null
-                      : () async {
-                          final mode = await _pickImportMode(context);
-                          if (mode == null) return;
-                          final counts =
-                              await BackupService.instance.withoutScheduling(
-                            () => notifier.restoreLatest(mode: mode),
-                          );
-                          if (!context.mounted) return;
-                          if (counts == null) {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text('No backup found to restore.')),
-                            );
-                            return;
-                          }
-                          // Refresh settings UI with restored values
-                          _invalidateRestoredProviders(ref);
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(
-                                'Restored ${counts.total} records, ${counts.preferences} preferences.',
-                              ),
-                            ),
-                          );
-                        },
-                  icon: const Icon(Icons.restore_outlined),
-                  label: const Text('Restore Latest'),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Text(
-            backupAsync.valueOrNull?.lastBackupAt == null
-                ? 'No backup created yet.'
-                : 'Last backup: ${backupAsync.valueOrNull!.lastBackupAt}',
-            style: Theme.of(context).textTheme.bodySmall,
+          const SizedBox(height: 14),
+          status.when(
+            loading: () => const LinearProgressIndicator(minHeight: 6),
+            error: (_, __) => Text(
+              'Could not load your AI usage. Pull to refresh later.',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            data: (s) {
+              if (s == null) return const SizedBox.shrink();
+              if (!s.enabled) {
+                return Text(
+                  'AI is switched off for now.',
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                );
+              }
+              final ratio = s.dailyLimit == 0
+                  ? 1.0
+                  : (s.usedToday / s.dailyLimit).clamp(0.0, 1.0);
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text('Today',
+                            style: tt.labelLarge
+                                ?.copyWith(fontWeight: FontWeight.w600)),
+                      ),
+                      Text(
+                        '${s.usedToday} of ${s.dailyLimit} requests',
+                        style:
+                            tt.labelLarge?.copyWith(color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 8),
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(4),
+                    child: LinearProgressIndicator(
+                      value: ratio,
+                      minHeight: 6,
+                      color: ratio >= 1 ? cs.error : cs.primary,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    'This month: ${s.usedMonth} of ${s.monthlyLimit}. '
+                    'Daily requests reset at midnight UTC.',
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
+                ],
+              );
+            },
           ),
         ],
       ),
     );
   }
+}
 
-  Future<ImportMode?> _pickImportMode(BuildContext context) async {
+// ── Data & about ──────────────────────────────────────────
+
+/// Where the data lives, and how to get it backed up — replaces the old
+/// local backup files.
+class _DataFootnote extends ConsumerWidget {
+  const _DataFootnote();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final available = ref.watch(syncAvailableProvider);
+    final isPremium = ref.watch(isPremiumProvider);
     final cs = Theme.of(context).colorScheme;
-    return showAdaptiveSheet<ImportMode>(
-      context: context,
-      builder: (context) => SafeArea(
-        child: Material(
-          color: cs.surface,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              ListTile(
-                leading: const Icon(Icons.merge_type),
-                title: const Text('Merge'),
-                subtitle:
-                    const Text('Keep existing data and add missing records.'),
-                onTap: () => Navigator.of(context).pop(ImportMode.merge),
-              ),
-              ListTile(
-                leading: const Icon(Icons.delete_sweep_outlined),
-                title: const Text('Replace'),
-                subtitle: const Text('Clear existing data then import backup.'),
-                onTap: () => Navigator.of(context).pop(ImportMode.replace),
-              ),
-            ],
+    final tt = Theme.of(context).textTheme;
+
+    if (!available) {
+      return const GroupFootnote('Your data is stored on this device.');
+    }
+    if (isPremium) {
+      return const GroupFootnote(
+        'Your data is backed up to your account and synced across devices.',
+      );
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(4, 8, 4, 0),
+      child: Wrap(
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          Text(
+            'Your data is stored only on this device. ',
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
-        ),
+          InkWell(
+            onTap: () => context.push('/premium'),
+            child: Text(
+              'Back it up with Premium',
+              style: tt.bodySmall?.copyWith(
+                color: cs.primary,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 }
 
-class _ActionTile extends StatelessWidget {
-  final String label;
-  final String subtitle;
-  final IconData icon;
-  final VoidCallback onTap;
-  const _ActionTile({
-    required this.label,
-    required this.subtitle,
-    required this.icon,
-    required this.onTap,
-  });
+class _AboutCard extends StatelessWidget {
+  const _AboutCard();
 
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return _SettingsSurface(
-      child: ListTile(
-        leading: Icon(icon, color: cs.primary),
-        title: Text(label),
-        subtitle: Text(subtitle),
-        trailing: Icon(Icons.chevron_right, color: cs.onSurfaceVariant),
-        onTap: onTap,
-      ),
-    );
-  }
-}
-
-// ── Danger tile ───────────────────────────────────────────
-
-class _DangerTile extends StatelessWidget {
-  final String label;
-  final String subtitle;
-  final IconData icon;
-  final Color color;
-  final VoidCallback onTap;
-  const _DangerTile({
-    required this.label,
-    required this.subtitle,
-    required this.icon,
-    required this.color,
-    required this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    return _SettingsSurface(
-      child: ListTile(
-        leading: Icon(icon, color: color),
-        title: Text(label, style: TextStyle(color: color)),
-        subtitle: Text(subtitle),
-        onTap: onTap,
-      ),
-    );
-  }
-}
-
-// ── AI config tile ─────────────────────────────────────────
-
-class _AboutTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    return _SettingsSurface(
+    return SurfaceCard(
       padding: const EdgeInsets.all(16),
       child: Row(
         children: [
-          Container(
-            width: 48,
-            height: 48,
-            decoration: BoxDecoration(
-              color: cs.primary.withOpacity(0.15),
-              borderRadius: BorderRadius.circular(12),
-            ),
-            child: Center(
-              child: Text('🗺️', style: const TextStyle(fontSize: 24)),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(12),
+            child: Image.asset(
+              'assets/icon/app_icon.png',
+              width: 44,
+              height: 44,
+              errorBuilder: (_, __, ___) => Icon(
+                Icons.map_outlined,
+                size: 32,
+                color: cs.primary,
+              ),
             ),
           ),
           const SizedBox(width: 14),
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text('RoadmapX',
-                  style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
-              Text('Version 1.0.0',
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-              Text('Personal goal & milestone tracker',
-                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _AiConfigurationTile extends ConsumerStatefulWidget {
-  const _AiConfigurationTile();
-
-  @override
-  ConsumerState<_AiConfigurationTile> createState() =>
-      _AiConfigurationTileState();
-}
-
-class _AiConfigurationTileState extends ConsumerState<_AiConfigurationTile> {
-  static const _models = <String, String>{
-    'gemini-3.8-flash': 'Gemini 3.8 Flash (Fast, works with free keys)',
-    'gemini-3.1-pro-preview': 'Gemini 3.1 Pro (Smarter, paid key only)',
-  };
-
-  late final TextEditingController _apiKeyCtrl = TextEditingController();
-  late final FocusNode _focus = FocusNode()..addListener(_commitOnBlur);
-  bool _obscure = true;
-  bool _hydrated = false;
-
-  @override
-  void dispose() {
-    _focus.removeListener(_commitOnBlur);
-    _focus.dispose();
-    _apiKeyCtrl.dispose();
-    super.dispose();
-  }
-
-  void _commitOnBlur() {
-    if (_focus.hasFocus) return;
-    _commit();
-  }
-
-  /// Saves whatever is in the field.
-  ///
-  /// There is no Save button: a settings screen edits live state, and a button
-  /// only adds a way to lose the change by navigating away.
-  Future<void> _commit() async {
-    final key = _apiKeyCtrl.text.trim();
-    final current = ref.read(aiSettingsNotifierProvider).apiKey ?? '';
-    if (key == current) return;
-    await ref.read(aiSettingsNotifierProvider.notifier).saveApiKey(key);
-  }
-
-  Future<void> _clear() async {
-    _apiKeyCtrl.clear();
-    await ref.read(aiSettingsNotifierProvider.notifier).clearApiKey();
-  }
-
-  Future<void> _launchKeyPage() async {
-    final uri = Uri.parse('https://aistudio.google.com/app/apikey');
-    final opened = await launchUrl(uri, mode: LaunchMode.externalApplication);
-    if (!opened && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('Could not open browser.')),
-      );
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final tt = Theme.of(context).textTheme;
-    final ai = ref.watch(aiSettingsNotifierProvider);
-    final notifier = ref.read(aiSettingsNotifierProvider.notifier);
-    final hasKey = (ai.apiKey ?? '').isNotEmpty;
-
-    // Seed the field once from storage; after that the field is the source of
-    // truth while it is being edited.
-    if (!_hydrated && ai.apiKey != null) {
-      _hydrated = true;
-      _apiKeyCtrl.text = ai.apiKey!;
-    }
-
-    return _SettingsSurface(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  'Gemini API key',
-                  style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              if (hasKey)
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    const Icon(Icons.check_circle,
-                        size: 14, color: Color(0xFF34D399)),
-                    const SizedBox(width: 4),
-                    Text(
-                      'Connected',
-                      style: tt.labelSmall?.copyWith(
-                        color: const Color(0xFF34D399),
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ],
-                ),
-            ],
-          ),
-          const SizedBox(height: 4),
-          if (!hasKey && ref.watch(aiAccessProvider) == AiAccess.premium) ...[
-            Text(
-              'AI is included with your Premium plan; no key needed. Add your '
-              'own key only if you want to use your own Google quota.',
-              style: tt.bodySmall?.copyWith(
-                color: const Color(0xFF34D399),
-                fontWeight: FontWeight.w600,
-              ),
-            ),
-            const SizedBox(height: 4),
-          ],
-          Text(
-            'Your key stays on this device and is never included in backups '
-            'or sync.',
-            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _apiKeyCtrl,
-            focusNode: _focus,
-            obscureText: _obscure,
-            autocorrect: false,
-            enableSuggestions: false,
-            decoration: InputDecoration(
-              hintText: 'Paste your key',
-              prefixIcon: const Icon(Icons.key_outlined, size: 20),
-              suffixIcon: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  IconButton(
-                    tooltip: _obscure ? 'Show' : 'Hide',
-                    icon: Icon(
-                      _obscure
-                          ? Icons.visibility_outlined
-                          : Icons.visibility_off_outlined,
-                      size: 18,
-                    ),
-                    onPressed: () => setState(() => _obscure = !_obscure),
-                  ),
-                  if (hasKey)
-                    IconButton(
-                      tooltip: 'Remove key',
-                      icon:
-                          Icon(Icons.close_rounded, size: 18, color: cs.error),
-                      onPressed: _clear,
-                    ),
-                ],
-              ),
-            ),
-            onSubmitted: (_) => _commit(),
-          ),
-          const SizedBox(height: 12),
-          DropdownButtonFormField<String>(
-            initialValue: _models.containsKey(ai.model) ? ai.model : null,
-            decoration: const InputDecoration(labelText: 'Model'),
-            items: [
-              for (final entry in _models.entries)
-                DropdownMenuItem(value: entry.key, child: Text(entry.value)),
-            ],
-            onChanged: (value) {
-              if (value != null) notifier.saveModel(value);
-            },
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton.icon(
-              onPressed: _launchKeyPage,
-              icon: const Icon(Icons.open_in_new_rounded, size: 16),
-              label: const Text('Get a free API key'),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text('RoadmapX',
+                    style:
+                        tt.titleMedium?.copyWith(fontWeight: FontWeight.w700)),
+                Text('Version 1.0.0 · Personal goal & milestone tracker',
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-/// On/off for the pet's reminder when a need is about to run low.
-class _CompanionReminderTile extends ConsumerStatefulWidget {
-  const _CompanionReminderTile();
-
-  @override
-  ConsumerState<_CompanionReminderTile> createState() =>
-      _CompanionReminderTileState();
-}
-
-class _CompanionReminderTileState
-    extends ConsumerState<_CompanionReminderTile> {
-  late bool _enabled = ref
-          .read(sharedPreferencesProvider)
-          .getBool(GamificationService.remindersKey) ??
-      true;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return _SettingsSurface(
-      child: SwitchListTile(
-        secondary: Icon(Icons.spa_outlined, color: cs.onSurfaceVariant),
-        title: const Text('Pet reminders'),
-        subtitle: const Text(
-          'A nudge when your pet is about to get hungry, thirsty or bored.',
-        ),
-        value: _enabled,
-        onChanged: (value) async {
-          setState(() => _enabled = value);
-          await ref
-              .read(sharedPreferencesProvider)
-              .setBool(GamificationService.remindersKey, value);
-          await GamificationService.instance.syncNudge();
-        },
-      ),
-    );
-  }
-}
-
-/// On/off for every sound effect in the app.
-class _SoundTile extends StatefulWidget {
-  const _SoundTile();
-
-  @override
-  State<_SoundTile> createState() => _SoundTileState();
-}
-
-class _SoundTileState extends State<_SoundTile> {
-  bool _enabled = SoundService.instance.enabled;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return _SettingsSurface(
-      child: SwitchListTile(
-        secondary: Icon(Icons.volume_up_outlined, color: cs.onSurfaceVariant),
-        title: const Text('Sound effects'),
-        subtitle: const Text(
-          'Pet sounds, coins and celebrations. Follows your silent switch.',
-        ),
-        value: _enabled,
-        onChanged: (value) async {
-          setState(() => _enabled = value);
-          await SoundService.instance.setEnabled(value);
-        },
-      ),
-    );
-  }
-}
-
-/// Morning "plan your day" and evening "wrap up" reminders.
-class _RitualRemindersTile extends ConsumerStatefulWidget {
-  const _RitualRemindersTile();
-
-  @override
-  ConsumerState<_RitualRemindersTile> createState() =>
-      _RitualRemindersTileState();
-}
-
-class _RitualRemindersTileState extends ConsumerState<_RitualRemindersTile> {
-  String _fmt(BuildContext context, int minutes) =>
-      TimeOfDay(hour: minutes ~/ 60, minute: minutes % 60).format(context);
-
-  Future<int?> _pick(int current) async {
-    final t = await showTimePicker(
-      context: context,
-      initialTime: TimeOfDay(hour: current ~/ 60, minute: current % 60),
-    );
-    return t == null ? null : t.hour * 60 + t.minute;
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final prefs = ref.watch(sharedPreferencesProvider);
-    final morningOn = RitualSettings.morningEnabled(prefs);
-    final eveningOn = RitualSettings.eveningEnabled(prefs);
-    final morningAt = RitualSettings.morningAt(prefs);
-    final eveningAt = RitualSettings.eveningAt(prefs);
-
-    return _SettingsSurface(
-      child: Column(
-        children: [
-          SwitchListTile(
-            secondary: const Text('☀️', style: TextStyle(fontSize: 20)),
-            title: const Text('Morning plan'),
-            subtitle: Text('Pick your top 3 · ${_fmt(context, morningAt)}'),
-            value: morningOn,
-            onChanged: (v) async {
-              await RitualSettings.setMorning(prefs, enabled: v);
-              setState(() {});
-            },
-          ),
-          if (morningOn)
-            ListTile(
-              contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              dense: true,
-              title: const Text('Morning time'),
-              trailing: Text(_fmt(context, morningAt),
-                  style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
-              onTap: () async {
-                final m = await _pick(morningAt);
-                if (m == null) return;
-                await RitualSettings.setMorning(prefs, minutes: m);
-                setState(() {});
-              },
-            ),
-          SwitchListTile(
-            secondary: const Text('🌙', style: TextStyle(fontSize: 20)),
-            title: const Text('Evening wrap-up'),
-            subtitle: Text('Close the day · ${_fmt(context, eveningAt)}'),
-            value: eveningOn,
-            onChanged: (v) async {
-              await RitualSettings.setEvening(prefs, enabled: v);
-              setState(() {});
-            },
-          ),
-          if (eveningOn)
-            ListTile(
-              contentPadding: const EdgeInsets.only(left: 72, right: 16),
-              dense: true,
-              title: const Text('Evening time'),
-              trailing: Text(_fmt(context, eveningAt),
-                  style: TextStyle(color: cs.primary, fontWeight: FontWeight.w600)),
-              onTap: () async {
-                final m = await _pick(eveningAt);
-                if (m == null) return;
-                await RitualSettings.setEvening(prefs, minutes: m);
-                setState(() {});
-              },
-            ),
         ],
       ),
     );

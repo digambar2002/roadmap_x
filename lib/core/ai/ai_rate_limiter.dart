@@ -39,8 +39,8 @@ class AiRateLimiter {
     final until = _blockedUntil;
     if (until != null && t.isBefore(until)) {
       if (_dailyLimit) {
-        return 'Today\'s free Gemini limit is used up. It resets in '
-            '${_humanise(until.difference(t))}. A paid API key removes the limit.';
+        return 'Today\'s AI limit is used up. It resets in '
+            '${_humanise(until.difference(t))}.';
       }
       return 'Gemini asked us to slow down. Try again in '
           '${_humanise(until.difference(t))}.';
@@ -87,8 +87,7 @@ class AiRateLimiter {
   /// The user-facing message for a rate-limit reply.
   String messageFor(RateLimitKind kind) => switch (kind) {
         RateLimitKind.modelNotFree =>
-          'This Gemini model isn\'t included in the free tier. Switching to '
-              'Gemini 3.8 Flash — or use a paid API key for Pro.',
+          'This AI model isn\'t available. Switching to the standard one.',
         _ => blockReason() ?? 'Gemini is busy. Try again in a minute.',
       };
 

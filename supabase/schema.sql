@@ -271,17 +271,52 @@ revoke all on function public.grant_premium(text, int) from public;
 grant execute on function public.grant_premium(text, int) to authenticated;
 
 -- ─────────────────────────────────────────────────────────────
--- ai_usage — per-user daily AI request counter for the Gemini proxy
+-- AI — shared Gemini key, admin-set limits, per-user usage
 -- ─────────────────────────────────────────────────────────────
--- The `gemini` Edge Function calls use_ai_request() before forwarding each
--- Premium request, so one account can't run up the shared Gemini bill.
+-- Users never supply a key. Every AI request goes through the `gemini` Edge
+-- Function, which holds the project's key as a secret and asks
+-- use_ai_request() first. That one function decides whether the call may
+-- go out: AI switched on, account not blocked, Premium, and under the
+-- per-minute, daily and monthly caps. Admins change the caps from the app
+-- (Me → Manage subscriptions → AI usage) through set_ai_settings() and
+-- set_user_ai(), which re-check is_admin() on the server.
 
+-- One row of global settings.
+create table if not exists public.ai_settings (
+  id                boolean primary key default true check (id),
+  enabled           boolean not null default true,  -- the kill switch
+  daily_limit       int not null default 20  check (daily_limit >= 0),
+  monthly_limit     int not null default 300 check (monthly_limit >= 0),
+  per_minute_limit  int not null default 5   check (per_minute_limit between 1 and 60),
+  max_output_tokens int not null default 8192 check (max_output_tokens between 512 and 16384),
+  updated_at        timestamptz not null default now()
+);
+insert into public.ai_settings (id) values (true) on conflict do nothing;
+
+alter table public.ai_settings enable row level security;
+
+-- Anyone signed in may read the limits (the app shows them); nobody writes
+-- directly — admins go through set_ai_settings().
+drop policy if exists "signed in read ai settings" on public.ai_settings;
+create policy "signed in read ai settings" on public.ai_settings
+  for select to authenticated using (true);
+
+-- Per-account overrides. Null daily limit = the global one.
+alter table public.profiles add column if not exists ai_daily_limit int
+  check (ai_daily_limit is null or ai_daily_limit >= 0);
+alter table public.profiles add column if not exists ai_blocked boolean
+  not null default false;
+
+-- One row per account per UTC day.
 create table if not exists public.ai_usage (
   user_id uuid not null references auth.users on delete cascade,
   day     date not null default (now() at time zone 'utc')::date,
   count   int  not null default 0,
   primary key (user_id, day)
 );
+alter table public.ai_usage add column if not exists tokens bigint not null default 0;
+alter table public.ai_usage add column if not exists minute_start timestamptz;
+alter table public.ai_usage add column if not exists minute_count int not null default 0;
 
 alter table public.ai_usage enable row level security;
 
@@ -289,34 +324,230 @@ drop policy if exists "read own ai usage" on public.ai_usage;
 create policy "read own ai usage" on public.ai_usage
   for select using (auth.uid() = user_id);
 
--- Counts one request for the caller. Returns the new count, or -1 when the
--- daily cap is already reached (and does not count it).
-create or replace function public.use_ai_request(cap int)
-returns int
+drop policy if exists "admins read ai usage" on public.ai_usage;
+create policy "admins read ai usage" on public.ai_usage
+  for select using (public.is_admin(auth.uid()));
+
+-- The old version took the cap from the caller; the cap now lives here.
+drop function if exists public.use_ai_request(int);
+
+-- Counts one request for the caller if every check passes. Returns
+-- { ok, reason, used, limit, max_output_tokens }. reason is one of
+-- disabled, blocked, not_premium, per_minute, daily, monthly.
+create or replace function public.use_ai_request()
+returns jsonb
 language plpgsql
 security definer
 set search_path = public
 as $$
 declare
-  uid uuid := auth.uid();
-  today date := (now() at time zone 'utc')::date;
-  current_count int;
+  uid        uuid := auth.uid();
+  today      date := (now() at time zone 'utc')::date;
+  s          public.ai_settings;
+  p          public.profiles;
+  u          public.ai_usage;
+  day_limit  int;
+  month_used int;
 begin
   if uid is null then
     raise exception 'not signed in';
   end if;
-  insert into public.ai_usage (user_id, day, count)
-    values (uid, today, 0)
-    on conflict (user_id, day) do nothing;
-  select count into current_count from public.ai_usage
-    where user_id = uid and day = today for update;
-  if current_count >= cap then
-    return -1;
+
+  select * into s from public.ai_settings where id;
+  if not coalesce(s.enabled, false) then
+    return jsonb_build_object('ok', false, 'reason', 'disabled');
   end if;
-  update public.ai_usage set count = count + 1
-    where user_id = uid and day = today;
-  return current_count + 1;
+
+  select * into p from public.profiles where id = uid;
+  if p.ai_blocked then
+    return jsonb_build_object('ok', false, 'reason', 'blocked');
+  end if;
+  if not public.is_premium(uid) then
+    return jsonb_build_object('ok', false, 'reason', 'not_premium');
+  end if;
+
+  day_limit := coalesce(p.ai_daily_limit, s.daily_limit);
+
+  insert into public.ai_usage (user_id, day) values (uid, today)
+    on conflict (user_id, day) do nothing;
+  select * into u from public.ai_usage
+    where user_id = uid and day = today for update;
+
+  if u.count >= day_limit then
+    return jsonb_build_object('ok', false, 'reason', 'daily',
+                              'used', u.count, 'limit', day_limit);
+  end if;
+
+  select coalesce(sum(a.count), 0) into month_used from public.ai_usage a
+    where a.user_id = uid and a.day >= date_trunc('month', today)::date;
+  if month_used >= s.monthly_limit then
+    return jsonb_build_object('ok', false, 'reason', 'monthly',
+                              'used', month_used, 'limit', s.monthly_limit);
+  end if;
+
+  if u.minute_start is not null and u.minute_start > now() - interval '1 minute' then
+    if u.minute_count >= s.per_minute_limit then
+      return jsonb_build_object('ok', false, 'reason', 'per_minute');
+    end if;
+    update public.ai_usage
+      set count = count + 1, minute_count = minute_count + 1
+      where user_id = uid and day = today;
+  else
+    update public.ai_usage
+      set count = count + 1, minute_start = now(), minute_count = 1
+      where user_id = uid and day = today;
+  end if;
+
+  return jsonb_build_object('ok', true, 'used', u.count + 1,
+                            'limit', day_limit,
+                            'max_output_tokens', s.max_output_tokens);
 end $$;
 
-revoke all on function public.use_ai_request(int) from public;
-grant execute on function public.use_ai_request(int) to authenticated;
+revoke all on function public.use_ai_request() from public;
+grant execute on function public.use_ai_request() to authenticated;
+
+-- Adds the tokens Gemini reports for a finished request to today's row, so
+-- admins can see what each account actually costs.
+create or replace function public.record_ai_tokens(n int)
+returns void
+language sql
+security definer
+set search_path = public
+as $$
+  update public.ai_usage set tokens = tokens + greatest(n, 0)
+  where user_id = auth.uid() and day = (now() at time zone 'utc')::date;
+$$;
+
+revoke all on function public.record_ai_tokens(int) from public;
+grant execute on function public.record_ai_tokens(int) to authenticated;
+
+-- What the app shows the user: used and allowed, today and this month.
+create or replace function public.ai_usage_status()
+returns jsonb
+language plpgsql
+security definer
+stable
+set search_path = public
+as $$
+declare
+  uid   uuid := auth.uid();
+  today date := (now() at time zone 'utc')::date;
+  s     public.ai_settings;
+  p     public.profiles;
+begin
+  if uid is null then
+    raise exception 'not signed in';
+  end if;
+  select * into s from public.ai_settings where id;
+  select * into p from public.profiles where id = uid;
+  return jsonb_build_object(
+    'enabled',       s.enabled and not coalesce(p.ai_blocked, false),
+    'used_today',    coalesce((select a.count from public.ai_usage a
+                               where a.user_id = uid and a.day = today), 0),
+    'daily_limit',   coalesce(p.ai_daily_limit, s.daily_limit),
+    'used_month',    coalesce((select sum(a.count) from public.ai_usage a
+                               where a.user_id = uid
+                                 and a.day >= date_trunc('month', today)::date), 0),
+    'monthly_limit', s.monthly_limit
+  );
+end $$;
+
+revoke all on function public.ai_usage_status() from public;
+grant execute on function public.ai_usage_status() to authenticated;
+
+-- Admin: change the global settings.
+create or replace function public.set_ai_settings(
+  enabled boolean,
+  daily_limit int,
+  monthly_limit int,
+  per_minute_limit int,
+  max_output_tokens int
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'not authorised';
+  end if;
+  update public.ai_settings s set
+    enabled = set_ai_settings.enabled,
+    daily_limit = set_ai_settings.daily_limit,
+    monthly_limit = set_ai_settings.monthly_limit,
+    per_minute_limit = set_ai_settings.per_minute_limit,
+    max_output_tokens = set_ai_settings.max_output_tokens,
+    updated_at = now()
+  where s.id;
+end $$;
+
+revoke all on function public.set_ai_settings(boolean, int, int, int, int) from public;
+grant execute on function public.set_ai_settings(boolean, int, int, int, int) to authenticated;
+
+-- Admin: one account's daily limit (null = the global one) and block switch.
+create or replace function public.set_user_ai(
+  target_email text,
+  daily_limit int,
+  blocked boolean
+)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'not authorised';
+  end if;
+  update public.profiles p
+    set ai_daily_limit = set_user_ai.daily_limit,
+        ai_blocked = set_user_ai.blocked
+    where p.email = target_email;
+  if not found then
+    raise exception 'no account for %', target_email;
+  end if;
+end $$;
+
+revoke all on function public.set_user_ai(text, int, boolean) from public;
+grant execute on function public.set_user_ai(text, int, boolean) to authenticated;
+
+-- Admin: every account's AI use, heaviest this month first.
+create or replace function public.admin_ai_usage()
+returns table (
+  email          text,
+  is_premium     boolean,
+  ai_daily_limit int,
+  ai_blocked     boolean,
+  used_today     int,
+  used_month     int,
+  tokens_month   bigint
+)
+language plpgsql
+security definer
+stable
+set search_path = public
+as $$
+declare
+  today date := (now() at time zone 'utc')::date;
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'not authorised';
+  end if;
+  return query
+    select p.email,
+           public.is_premium(p.id),
+           p.ai_daily_limit,
+           p.ai_blocked,
+           coalesce(sum(a.count) filter (where a.day = today), 0)::int,
+           coalesce(sum(a.count), 0)::int,
+           coalesce(sum(a.tokens), 0)::bigint
+    from public.profiles p
+    left join public.ai_usage a
+      on a.user_id = p.id and a.day >= date_trunc('month', today)::date
+    group by p.id
+    order by 6 desc, p.email;
+end $$;
+
+revoke all on function public.admin_ai_usage() from public;
+grant execute on function public.admin_ai_usage() to authenticated;

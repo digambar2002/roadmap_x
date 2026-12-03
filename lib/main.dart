@@ -3,13 +3,13 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:workmanager/workmanager.dart';
 
 import 'core/utils/prefs_utils.dart';
 import 'core/db/db_migration.dart';
 import 'core/db/isar_service.dart';
 import 'core/gamification/gamification_service.dart';
 import 'core/router/app_router.dart';
-import 'core/services/backup_service.dart';
 import 'core/services/notification_service.dart';
 import 'core/services/local_changes.dart';
 import 'core/services/onboarding.dart';
@@ -25,12 +25,14 @@ import 'features/schedule/providers/schedule_provider.dart';
 import 'features/habits/providers/habit_provider.dart';
 import 'features/tasks/data/task_repository.dart';
 import 'features/settings/providers/settings_provider.dart';
-import 'shared/widgets/restore_backup_gate.dart';
 import 'core/services/sound_service.dart';
 import 'package:flutter/services.dart';
 import 'features/tasks/presentation/quick_add_task_sheet.dart';
 import 'features/ritual/data/ritual_settings.dart';
+import 'features/share/data/weekly_recap_settings.dart';
 import 'features/focus/data/focus_sessions.dart';
+import 'core/ai/ai_access.dart';
+import 'core/dev/sample_data.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -41,13 +43,15 @@ Future<void> main() async {
   try {
     await NotificationService.instance.init();
     await NotificationService.instance.initWorkmanager();
+    // Older builds registered a 12-hourly local backup job. Local backup is
+    // gone (cloud sync replaces it), so stop the job on upgraded installs.
+    await Workmanager().cancelByUniqueName('roadmapx_auto_backup');
   } catch (error, stack) {
     debugPrint('Notification setup failed, continuing without it: $error');
     debugPrintStack(stackTrace: stack);
   }
-  await BackupService.instance.init();
-
   final prefs = await SharedPreferences.getInstance();
+  await forgetLegacyAiKey(prefs);
 
   // Must run before anything reads goals, tasks or day history: it stamps the
   // sync metadata onto rows written by pre-sync builds and lifts the habit and
@@ -56,6 +60,7 @@ Future<void> main() async {
   await SyncedSettings.instance.captureExisting(prefs);
   // Upgrading users already have data; the welcome question is only for a
   // genuinely empty first run.
+  await SampleData.seedIfRequested(prefs);
   await Onboarding.skipForExistingUsers(prefs);
 
   // Both are no-ops without SUPABASE_* dart-defines, and for accounts that
@@ -127,6 +132,7 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
       _rolloverDayIfNeeded();
       Future<void>.microtask(() async {
         await _syncNotifications();
+        unawaited(_askForNotificationsOnce());
         await LocalChanges.instance.notify();
         await _checkSharedText();
         await _settleFocus();
@@ -156,8 +162,8 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
   Future<void> _bootstrapRuntimeServices() async {
     // After the first frame, so preloading sounds never delays the launch.
     unawaited(SoundService.instance.init(ref.read(sharedPreferencesProvider)));
-    await BackupService.instance.init();
     await _syncNotifications();
+    unawaited(_askForNotificationsOnce());
     await WidgetSyncService.instance.syncTodayTasks();
     await WidgetSyncService.instance.initLaunchListener((uri) {
       if (uri.host == 'today' || uri.path.contains('today')) {
@@ -207,6 +213,28 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
     ref.read(appRouterProvider).go(route);
   }
 
+  static const _notificationsAskedKey = 'notifications_permission_asked';
+
+  /// Asks for notification permission once, after onboarding.
+  ///
+  /// Reminders (morning plan, wrap-up, weekly recap, pet, due tasks) are on
+  /// by default but were only ever scheduled without prompting, so on
+  /// Android 13+ none of them could arrive until the user found the Allow
+  /// button in Settings.
+  Future<void> _askForNotificationsOnce() async {
+    final prefs = ref.read(sharedPreferencesProvider);
+    if (!Onboarding.isComplete(prefs) ||
+        prefs.getBool(_notificationsAskedKey) == true) {
+      return;
+    }
+    await prefs.setBool(_notificationsAskedKey, true);
+    // Let the first screen settle so the prompt has context behind it.
+    await Future<void>.delayed(const Duration(seconds: 2));
+    if (!mounted) return;
+    final granted = await NotificationService.instance.requestPermission();
+    if (granted) await _syncNotifications();
+  }
+
   Future<void> _syncNotifications() async {
     final prefs = ref.read(sharedPreferencesProvider);
     final taskDueEnabled = PrefsUtils.readBool(
@@ -225,6 +253,7 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
       reminderMinute: prefs.getInt('daily_reminder_minute') ?? 0,
     );
     await RitualSettings.sync(prefs);
+    await WeeklyRecapSettings.sync(prefs);
     await GamificationService.instance.syncNudge();
   }
 
@@ -262,9 +291,7 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
         // Inside MaterialApp the theme is localized, so its text styles have
         // real sizes and the desktop scale can be applied to them.
         data: AppTheme.densifyForPointer(Theme.of(context)),
-        child: RestoreBackupGate(
-          child: child ?? const SizedBox.shrink(),
-        ),
+        child: child ?? const SizedBox.shrink(),
       ),
     );
   }

@@ -1,6 +1,7 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
 import '../../premium/providers/premium_provider.dart';
+import '../data/admin_ai_repository.dart';
 import '../data/admin_repository.dart';
 
 final adminRepositoryProvider = Provider<AdminRepository>(
@@ -21,3 +22,11 @@ final adminAccountsProvider = FutureProvider<List<AdminAccount>>((ref) async {
   if (!isAdmin) return const <AdminAccount>[];
   return ref.read(adminRepositoryProvider).listAccounts();
 });
+
+final adminAiLimitsProvider = FutureProvider.autoDispose<AiLimits>(
+  (ref) => AdminAiRepository.instance.limits(),
+);
+
+final adminAiUsageProvider = FutureProvider.autoDispose<List<AiAccountUsage>>(
+  (ref) => AdminAiRepository.instance.usage(),
+);

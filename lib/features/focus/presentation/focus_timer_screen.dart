@@ -306,8 +306,8 @@ class _FocusTimerScreenState extends ConsumerState<FocusTimerScreen>
                   // ── Timer ring ─────────────────────────────
                   Center(
                     child: SizedBox(
-                      width: 250,
-                      height: 250,
+                      width: 220,
+                      height: 220,
                       child: Stack(
                         alignment: Alignment.center,
                         children: [
@@ -419,12 +419,17 @@ class _FocusTimerScreenState extends ConsumerState<FocusTimerScreen>
                   const SizedBox(height: 16),
                   // ── Controls ───────────────────────────────
                   if (_phase == _Phase.setup) ...[
+                    // One row: a wrapped fourth chip pushed Start off screen.
                     Wrap(
                       alignment: WrapAlignment.center,
-                      spacing: 8,
+                      spacing: 6,
                       children: [
                         for (final m in _durations)
                           ChoiceChip(
+                            showCheckmark: false,
+                            visualDensity: VisualDensity.compact,
+                            labelPadding:
+                                const EdgeInsets.symmetric(horizontal: 6),
                             label: Text('$m min'),
                             selected: _minutes == m,
                             onSelected: (_) => setState(() {

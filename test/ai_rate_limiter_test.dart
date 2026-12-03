@@ -51,7 +51,7 @@ void main() {
       model: AiRateLimiter.freeModel,
     );
     expect(kind, RateLimitKind.daily);
-    expect(limiter.blockReason(), contains('free Gemini limit is used up'));
+    expect(limiter.blockReason(), contains('AI limit is used up'));
     // Resets at the next 08:00 UTC (midnight Pacific), whatever the local
     // time zone is.
     final utc = clock.toUtc();

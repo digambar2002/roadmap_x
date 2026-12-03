@@ -92,25 +92,25 @@ void main() {
         find.textContaining('Adopt a pet', findRichText: true), findsOneWidget);
   });
 
-  testWidgets('a hungry pet says so and points to the Pet tab', (tester) async {
+  testWidgets('a hungry pet says so in one line', (tester) async {
     await pump(tester, gameState(), pet(food: 10));
-    expect(find.textContaining('Mochi is hungry'), findsOneWidget);
-    expect(find.textContaining('Open the Pet tab'), findsOneWidget);
+    expect(find.text('Hungry — tap to help'), findsOneWidget);
   });
 
   testWidgets('no coins: tells you how to earn them', (tester) async {
     await pump(tester, gameState(), pet(water: 5), coins: 0);
-    expect(find.textContaining('Finish a task to earn coins'), findsOneWidget);
+    expect(find.textContaining('finish a task to earn coins'), findsOneWidget);
   });
 
-  testWidgets('shows progress, coins and coins earned today', (tester) async {
+  testWidgets('shows progress, coins and streak — nothing more', (tester) async {
     await pump(
         tester, gameState(habitsDone: 1, tasksDone: 2, openTasks: 1), pet());
     expect(find.text('3 of 5 done today'), findsOneWidget);
     expect(find.text('🪙 20'), findsOneWidget);
-    // 1 habit (10 XP) + 2 tasks (30 XP) = 40 XP = 8 coins.
-    expect(find.text('+8 today'), findsOneWidget);
     expect(find.text('🔥 4'), findsOneWidget);
+    // Level, today's coins, mood and need bars were moved off the card.
+    expect(find.text('+8 today'), findsNothing);
+    expect(find.byType(LinearProgressIndicator), findsNothing);
   });
 
   testWidgets('a perfect day celebrates once', (tester) async {

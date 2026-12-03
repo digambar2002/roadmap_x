@@ -3,7 +3,6 @@ import 'package:hooks_riverpod/hooks_riverpod.dart';
 import '../../../core/ai/ai_access.dart';
 import '../../../core/ai/ai_coach_service.dart';
 import '../../../core/services/shared_preferences_provider.dart';
-import '../../settings/providers/ai_settings_provider.dart';
 import '../data/coach_cache_repository.dart';
 import '../data/coach_context_builder.dart';
 
@@ -16,8 +15,8 @@ final coachCacheRepositoryProvider = Provider<CoachCacheRepository>((ref) {
   return CoachCacheRepository(prefs);
 });
 
-/// True when AI can be used: the user's own key, or Premium through the
-/// app's server. Rebuilds as soon as either changes.
+/// True when AI can be used: a signed-in Premium account, through the app's
+/// server. Rebuilds as soon as that changes.
 final hasAiCoachProvider = Provider<bool>((ref) {
   return ref.watch(aiAccessProvider) != AiAccess.none;
 });
@@ -25,11 +24,7 @@ final hasAiCoachProvider = Provider<bool>((ref) {
 final aiCoachServiceProvider = Provider<AiCoachService?>((ref) {
   final api = ref.watch(geminiRestClientProvider);
   if (api == null) return null;
-  return AiCoachService(
-    apiKey: api.apiKey,
-    model: ref.watch(aiSettingsNotifierProvider).model,
-    api: api,
-  );
+  return AiCoachService(apiKey: api.apiKey, model: aiModel, api: api);
 });
 
 class DailyBriefingNotifier extends AsyncNotifier<DailyBriefing?> {
@@ -74,7 +69,8 @@ class DailyBriefingNotifier extends AsyncNotifier<DailyBriefing?> {
   Future<DailyBriefing?> _load({required bool forceRefresh}) async {
     final service = ref.read(aiCoachServiceProvider);
     if (service == null) {
-      throw const AiCoachException('Add your Gemini API key in Settings.');
+      throw const AiCoachException(
+          'AI coach is part of Premium. Sign in with a Premium account to use it.');
     }
 
     final now = DateTime.now();
@@ -114,7 +110,8 @@ class WeeklyCoachReviewNotifier extends AsyncNotifier<WeeklyCoachReview?> {
     final service = ref.read(aiCoachServiceProvider);
     if (service == null) {
       state = AsyncError(
-        const AiCoachException('Add your Gemini API key in Settings.'),
+        const AiCoachException(
+            'AI coach is part of Premium. Sign in with a Premium account to use it.'),
         StackTrace.current,
       );
       return;
@@ -174,7 +171,7 @@ class AdjustPlanNotifier extends FamilyAsyncNotifier<PlanAdjustment?, int> {
     if (service == null) {
       state = AsyncError(
         const AiCoachException(
-            'AI Coach is unavailable. Add API key in Settings.'),
+            'AI coach is part of Premium. Sign in with a Premium account to use it.'),
         StackTrace.current,
       );
       return;
@@ -260,7 +257,8 @@ class CoachChatNotifier extends FamilyNotifier<CoachChatState, int> {
     if (service == null) {
       state = state.copyWith(
         isSending: false,
-        error: 'AI Coach is unavailable. Add API key in Settings.',
+        error:
+            'AI coach is part of Premium. Sign in with a Premium account to use it.',
       );
       return;
     }

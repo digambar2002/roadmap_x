@@ -9,6 +9,7 @@ import '../../../core/subscription/entitlements.dart';
 import '../../../core/sync/account_service.dart';
 import '../../../core/sync/sync_service.dart';
 import '../../../shared/widgets/confirmation_dialog.dart';
+import '../../../shared/widgets/grouped_list.dart';
 import '../../admin/providers/admin_provider.dart';
 import '../../habits/providers/habit_provider.dart';
 import '../../premium/providers/premium_provider.dart';
@@ -18,10 +19,9 @@ import '../../../shared/widgets/text_input_dialog.dart';
 
 /// The "Me" tab: one place for who you are and everything about the app.
 ///
-/// Before this, sign-in was a small icon on Home, settings was a gear on the
-/// Goals screen, and the schedule was a link inside Settings. All of it lives
-/// here now, in the order people look for it: identity and plan first, then
-/// the tools, then the app's own settings.
+/// Order is the order people look for things: identity and plan first, then
+/// the tools, then the app's settings, and the account itself (with the only
+/// sign-out button in the app) last.
 class MeScreen extends ConsumerWidget {
   const MeScreen({super.key});
 
@@ -30,8 +30,8 @@ class MeScreen extends ConsumerWidget {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
     final isAdmin = ref.watch(isAdminProvider).valueOrNull ?? false;
-    final signedIn =
-        ref.watch(accountProvider).valueOrNull?.isSignedIn ?? false;
+    final account = ref.watch(accountProvider).valueOrNull;
+    final signedIn = account?.isSignedIn ?? false;
 
     return Scaffold(
       backgroundColor: cs.surface,
@@ -50,20 +50,24 @@ class MeScreen extends ConsumerWidget {
                 style: tt.headlineMedium?.copyWith(fontWeight: FontWeight.w700),
               ),
               const SizedBox(height: 16),
+              if (account?.needsNewPassword ?? false) ...[
+                const _NewPasswordCard(),
+                const SizedBox(height: 12),
+              ],
               const _ProfileCard(),
               const SizedBox(height: 12),
               const _PlanCard(),
-              const SizedBox(height: 24),
-              const _GroupLabel('Plan & progress'),
-              _Group(
+              const GroupGap(),
+              const SectionLabel('Plan & progress'),
+              GroupCard(
                 children: [
-                  _Row(
+                  GroupTile(
                     icon: Icons.insights_rounded,
                     title: 'Insights',
                     subtitle: 'Streaks, completion and goal progress',
                     onTap: () => context.push('/analytics'),
                   ),
-                  _Row(
+                  GroupTile(
                     icon: Icons.calendar_month_rounded,
                     title: 'Schedule & routines',
                     subtitle: 'Your weekly time blocks',
@@ -71,24 +75,24 @@ class MeScreen extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 24),
-              const _GroupLabel('App'),
-              _Group(
+              const GroupGap(),
+              const SectionLabel('App'),
+              GroupCard(
                 children: [
-                  _Row(
+                  GroupTile(
                     icon: Icons.settings_outlined,
                     title: 'Settings',
-                    subtitle: 'Notifications, appearance, AI coach, backup',
+                    subtitle: 'Appearance, reminders, AI coach',
                     onTap: () => context.push('/settings'),
                   ),
                   if (isAdmin)
-                    _Row(
+                    GroupTile(
                       icon: Icons.admin_panel_settings_outlined,
                       title: 'Manage subscriptions',
                       subtitle: 'Activate or revoke accounts',
                       onTap: () => context.push('/admin'),
                     ),
-                  _Row(
+                  GroupTile(
                     icon: Icons.help_outline_rounded,
                     title: 'Help & feedback',
                     subtitle: 'Email the developer',
@@ -97,13 +101,19 @@ class MeScreen extends ConsumerWidget {
                 ],
               ),
               if (signedIn) ...[
-                const SizedBox(height: 24),
-                _Group(
+                const GroupGap(),
+                const SectionLabel('Account'),
+                GroupCard(
                   children: [
-                    _Row(
+                    GroupTile(
+                      icon: Icons.alternate_email_rounded,
+                      title: account?.email ?? 'Signed in',
+                      subtitle: 'Signed in',
+                    ),
+                    GroupTile(
                       icon: Icons.logout_rounded,
                       title: 'Sign out',
-                      subtitle: 'Your data stays on this device',
+                      subtitle: 'Sync stops. Your data stays on this device',
                       destructive: true,
                       showChevron: false,
                       onTap: () => _signOut(context),
@@ -165,9 +175,8 @@ class _ProfileCard extends ConsumerWidget {
         ? '?'
         : initialSource.characters.first.toUpperCase();
 
-    return _Surface(
+    return SurfaceCard(
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
         onTap: () => _editName(context, ref, name ?? ''),
         child: Padding(
           padding: const EdgeInsets.all(16),
@@ -205,10 +214,8 @@ class _ProfileCard extends ConsumerWidget {
                         ),
                         const SizedBox(height: 2),
                         Text(
-                          name != null && email != null
-                              ? email
-                              : '$habits habit${habits == 1 ? '' : 's'} · '
-                                  '$streak day streak',
+                          '$habits habit${habits == 1 ? '' : 's'} · '
+                          '$streak day streak',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: tt.bodySmall
@@ -273,8 +280,8 @@ class _ProfileCard extends ConsumerWidget {
 
 // ── Account & plan ────────────────────────────────────────
 
-/// Sign-in and Premium as one card, because for the user they are one
-/// question: "is my data backed up and on my other devices?"
+/// The one card that answers "is my data backed up and on my other devices?"
+/// Signed out it leads to sign-in; signed in it leads to Premium.
 class _PlanCard extends ConsumerWidget {
   const _PlanCard();
 
@@ -295,6 +302,7 @@ class _PlanCard extends ConsumerWidget {
     final String title;
     final String body;
     final String? cta;
+    final String route;
 
     if (!signedIn) {
       icon = Icons.cloud_upload_outlined;
@@ -302,12 +310,14 @@ class _PlanCard extends ConsumerWidget {
       body = 'Sign in to keep your goals safe in the cloud and on every '
           'device. Everything works offline without an account.';
       cta = 'Sign in';
+      route = '/sign-in';
     } else if (!isPremium) {
       icon = Icons.workspace_premium_outlined;
       title = 'Upgrade to Premium';
       body = 'Cloud backup, sync across devices, unlimited goals and the AI '
           'coach.';
       cta = 'See Premium';
+      route = '/premium';
     } else {
       icon = Icons.cloud_done_rounded;
       title = Entitlements.productName;
@@ -319,13 +329,13 @@ class _PlanCard extends ConsumerWidget {
         _ => 'Backed up and in sync on this device.',
       };
       cta = null;
+      route = '/premium';
     }
 
-    return _Surface(
+    return SurfaceCard(
       highlighted: !isPremium,
       child: InkWell(
-        borderRadius: BorderRadius.circular(16),
-        onTap: () => context.push('/premium'),
+        onTap: () => context.push(route),
         child: Padding(
           padding: const EdgeInsets.all(16),
           child: Row(
@@ -360,7 +370,7 @@ class _PlanCard extends ConsumerWidget {
               const SizedBox(width: 8),
               if (cta != null)
                 FilledButton.tonal(
-                  onPressed: () => context.push('/premium'),
+                  onPressed: () => context.push(route),
                   child: Text(cta),
                 )
               else
@@ -373,106 +383,93 @@ class _PlanCard extends ConsumerWidget {
   }
 }
 
-// ── Building blocks ───────────────────────────────────────
+// ── Password recovery ─────────────────────────────────────
 
-class _Surface extends StatelessWidget {
-  const _Surface({required this.child, this.highlighted = false});
-  final Widget child;
-  final bool highlighted;
+/// Shown after the user opens a password-reset link: they are signed in with
+/// a recovery session and need to pick a new password.
+class _NewPasswordCard extends StatefulWidget {
+  const _NewPasswordCard();
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Material(
-      color: highlighted
-          ? cs.primary.withValues(alpha: 0.06)
-          : cs.surfaceContainerHighest,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
-        side: BorderSide(
-          color: highlighted ? cs.primary.withValues(alpha: 0.35) : cs.outline,
-        ),
-      ),
-      clipBehavior: Clip.antiAlias,
-      child: child,
-    );
-  }
+  State<_NewPasswordCard> createState() => _NewPasswordCardState();
 }
 
-class _GroupLabel extends StatelessWidget {
-  const _GroupLabel(this.text);
-  final String text;
+class _NewPasswordCardState extends State<_NewPasswordCard> {
+  final _password = TextEditingController();
+  bool _busy = false;
+  String? _error;
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return Padding(
-      padding: const EdgeInsets.only(left: 4, bottom: 8),
-      child: Text(
-        text.toUpperCase(),
-        style: TextStyle(
-          fontSize: 11,
-          fontWeight: FontWeight.w700,
-          letterSpacing: 1.1,
-          color: cs.onSurfaceVariant,
-        ),
-      ),
-    );
+  void dispose() {
+    _password.dispose();
+    super.dispose();
   }
-}
 
-class _Group extends StatelessWidget {
-  const _Group({required this.children});
-  final List<Widget> children;
+  Future<void> _save() async {
+    if (_password.text.length < 6) {
+      setState(() => _error = 'At least 6 characters');
+      return;
+    }
+    setState(() {
+      _busy = true;
+      _error = null;
+    });
+    final ok = await AccountService.instance.updatePassword(_password.text);
+    if (!mounted) return;
+    setState(() {
+      _busy = false;
+      _error = ok ? null : AccountService.instance.state.error;
+    });
+    if (ok) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Password updated')),
+      );
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return _Surface(
+    final tt = Theme.of(context).textTheme;
+    return SurfaceCard(
+      highlighted: true,
+      padding: const EdgeInsets.all(16),
       child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          for (var i = 0; i < children.length; i++) ...[
-            if (i > 0) Divider(height: 1, indent: 56, color: cs.outline),
-            children[i],
-          ],
+          Text(
+            'Choose a new password',
+            style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 12),
+          TextField(
+            controller: _password,
+            obscureText: true,
+            autofillHints: const [AutofillHints.newPassword],
+            decoration: InputDecoration(
+              labelText: 'New password',
+              errorText: _error,
+            ),
+            onSubmitted: (_) => _save(),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.end,
+            children: [
+              TextButton(
+                onPressed: _busy
+                    ? null
+                    : AccountService.instance.dismissNewPasswordPrompt,
+                child: const Text('Later'),
+              ),
+              const SizedBox(width: 8),
+              FilledButton(
+                onPressed: _busy ? null : _save,
+                child: const Text('Save'),
+              ),
+            ],
+          ),
         ],
       ),
-    );
-  }
-}
-
-class _Row extends StatelessWidget {
-  const _Row({
-    required this.icon,
-    required this.title,
-    required this.onTap,
-    this.subtitle,
-    this.destructive = false,
-    this.showChevron = true,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? subtitle;
-  final VoidCallback onTap;
-  final bool destructive;
-  final bool showChevron;
-
-  @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    final color = destructive ? cs.error : cs.onSurface;
-    return ListTile(
-      onTap: onTap,
-      leading: Icon(icon, color: destructive ? cs.error : cs.primary),
-      title: Text(
-        title,
-        style: TextStyle(fontWeight: FontWeight.w600, color: color),
-      ),
-      subtitle: subtitle == null ? null : Text(subtitle!),
-      trailing: showChevron
-          ? Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant)
-          : null,
     );
   }
 }

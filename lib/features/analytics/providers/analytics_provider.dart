@@ -102,8 +102,16 @@ final analyticsDataProvider = FutureProvider<AnalyticsData>((ref) async {
   for (final t in completedTasks) {
     if (t.completedAt != null) bumpDay(t.completedAt!);
   }
-  for (final day in habitCompleteDays) {
-    bumpDay(day);
+  // Every ticked habit is an activity, not only days where all of them were
+  // done — otherwise ticking 3 of 5 habits today counted as nothing.
+  final checkins = await db.habitCheckins
+      .filter()
+      .deletedAtIsNull()
+      .isCheckedEqualTo(true)
+      .findAll();
+  for (final c in checkins) {
+    final day = DateTime.tryParse(c.dayKey);
+    if (day != null) bumpDay(day);
   }
   for (final day in scheduleCompleteDays) {
     final count =
@@ -151,9 +159,12 @@ final analyticsDataProvider = FutureProvider<AnalyticsData>((ref) async {
     bestDay = dayNames[best.key];
   }
 
-  final streak = ProgressUtils.calculateStreak(activeDays.toList());
+  // The same streak the Habits tab, Home and the share card show; a second
+  // definition here made Insights say 7 days while the rest said 6.
+  final streak = await HabitCheckinService.instance.getCurrentStreak();
 
-  final sortedDays = activeDays.toList()..sort();
+  // Best run of complete habit days, on the same rule as the current streak.
+  final sortedDays = habitCompleteDays.toList()..sort();
   int longest = 0, cur = 0;
   DateTime? prev;
   for (final d in sortedDays) {
@@ -165,6 +176,8 @@ final analyticsDataProvider = FutureProvider<AnalyticsData>((ref) async {
     if (cur > longest) longest = cur;
     prev = d;
   }
+
+  if (streak > longest) longest = streak;
 
   final goals = await db.goals
       .filter()

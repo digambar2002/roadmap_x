@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -9,7 +10,9 @@ import '../../../core/sync/account_service.dart';
 import '../../../core/sync/sync_service.dart';
 import '../providers/premium_provider.dart';
 import '../../../core/layout/adaptive_page.dart';
+import '../../../core/layout/breakpoints.dart';
 import '../../../shared/widgets/confirmation_dialog.dart';
+import '../../../shared/widgets/grouped_list.dart';
 
 class PremiumScreen extends ConsumerWidget {
   const PremiumScreen({super.key});
@@ -34,10 +37,14 @@ class PremiumScreen extends ConsumerWidget {
       ),
       body: AdaptivePage(
           child: ListView(
-        padding: const EdgeInsets.fromLTRB(20, 8, 20, 60),
+        padding: EdgeInsets.fromLTRB(
+          context.pageGutter,
+          8,
+          context.pageGutter,
+          60,
+        ),
         children: [
-          const _PerksCard(),
-          const SizedBox(height: 24),
+          // Status first: it is what the user came here to see or fix.
           const _FirstSyncChoiceCard(),
           if (!account.isConfigured)
             const _UnavailableCard()
@@ -46,8 +53,10 @@ class PremiumScreen extends ConsumerWidget {
           else if (account.isSignedIn)
             _AwaitingActivationCard(account: account)
           else
-            _SignInCard(account: account),
-          const SizedBox(height: 24),
+            const _SignedOutCard(),
+          const GroupGap(),
+          const _PerksCard(),
+          const SizedBox(height: 16),
           Text(
             'Everything else stays free and works offline — your goals, tasks, '
             'schedule, streaks and analytics live on this device whether or '
@@ -148,21 +157,16 @@ class _FirstSyncChoiceCard extends ConsumerWidget {
 }
 
 class _Card extends StatelessWidget {
-  const _Card({required this.child});
+  const _Card({required this.child, this.highlighted = false});
   final Widget child;
+  final bool highlighted;
 
   @override
-  Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: cs.outline),
-        color: cs.surfaceContainerHighest,
-      ),
-      child: Padding(padding: const EdgeInsets.all(18), child: child),
-    );
-  }
+  Widget build(BuildContext context) => SurfaceCard(
+        highlighted: highlighted,
+        padding: const EdgeInsets.all(18),
+        child: child,
+      );
 }
 
 class _PerksCard extends StatelessWidget {
@@ -177,7 +181,7 @@ class _PerksCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            'What activation adds',
+            'What Premium adds',
             style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
           ),
           const SizedBox(height: 14),
@@ -227,118 +231,42 @@ class _UnavailableCard extends StatelessWidget {
 
 // ── Signed out ────────────────────────────────────────────
 
-class _SignInCard extends ConsumerStatefulWidget {
-  const _SignInCard({required this.account});
-  final AccountState account;
-
-  @override
-  ConsumerState<_SignInCard> createState() => _SignInCardState();
-}
-
-class _SignInCardState extends ConsumerState<_SignInCard> {
-  final _email = TextEditingController();
-  final _password = TextEditingController();
-  bool _isRegistering = true;
-
-  @override
-  void dispose() {
-    _email.dispose();
-    _password.dispose();
-    super.dispose();
-  }
-
-  Future<void> _submit() async {
-    final email = _email.text.trim();
-    final password = _password.text;
-    if (email.isEmpty || password.length < 6) return;
-
-    if (_isRegistering) {
-      await AccountService.instance.signUp(email, password);
-    } else {
-      await AccountService.instance.signIn(email, password);
-    }
-  }
+/// Premium hangs off an account, so a signed-out visitor is sent to the
+/// sign-in screen rather than shown a form here.
+class _SignedOutCard extends StatelessWidget {
+  const _SignedOutCard();
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-    final account = widget.account;
-
     return _Card(
+      highlighted: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            _isRegistering ? 'Create an account' : 'Sign in',
-            style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          Row(
+            children: [
+              Icon(Icons.person_outline_rounded, color: cs.primary),
+              const SizedBox(width: 10),
+              Text(
+                'Sign in first',
+                style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+              ),
+            ],
           ),
           const SizedBox(height: 6),
           Text(
-            'An account is only needed for sync. Sign in with the same one on '
-            'every device you want kept in step.',
+            'Premium is attached to your account, so it follows you to every '
+            'device. Creating an account is free.',
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
-          const SizedBox(height: 16),
-          TextField(
-            controller: _email,
-            keyboardType: TextInputType.emailAddress,
-            autocorrect: false,
-            decoration: const InputDecoration(
-              labelText: 'Email',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          const SizedBox(height: 12),
-          TextField(
-            controller: _password,
-            obscureText: true,
-            decoration: const InputDecoration(
-              labelText: 'Password',
-              helperText: 'At least 6 characters',
-              border: OutlineInputBorder(),
-            ),
-          ),
-          if (account.error != null) ...[
-            const SizedBox(height: 12),
-            Text(
-              account.error!,
-              style: tt.bodySmall?.copyWith(color: cs.error),
-            ),
-          ],
           const SizedBox(height: 16),
           SizedBox(
             width: double.infinity,
             child: FilledButton(
-              onPressed: account.isBusy ? null : _submit,
-              child: account.isBusy
-                  ? const SizedBox(
-                      height: 18,
-                      width: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    )
-                  : Text(_isRegistering ? 'Create account' : 'Sign in'),
-            ),
-          ),
-          const SizedBox(height: 8),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              onPressed: account.isBusy
-                  ? null
-                  : () => AccountService.instance.signInWithGoogle(),
-              icon: const Icon(Icons.g_mobiledata_rounded, size: 26),
-              label: const Text('Continue with Google'),
-            ),
-          ),
-          TextButton(
-            onPressed: account.isBusy
-                ? null
-                : () => setState(() => _isRegistering = !_isRegistering),
-            child: Text(
-              _isRegistering
-                  ? 'I already have an account'
-                  : 'I need to create one',
+              onPressed: () => context.push('/sign-in'),
+              child: const Text('Sign in or create account'),
             ),
           ),
         ],
@@ -377,6 +305,7 @@ class _AwaitingActivationCard extends ConsumerWidget {
     final tt = Theme.of(context).textTheme;
 
     return _Card(
+      highlighted: true,
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
@@ -456,14 +385,6 @@ class _AwaitingActivationCard extends ConsumerWidget {
               label: const Text('I have paid — check again'),
             ),
           ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => AccountService.instance.signOut(),
-              child: const Text('Sign out'),
-            ),
-          ),
         ],
       ),
     );
@@ -539,18 +460,6 @@ class _ActiveCard extends ConsumerWidget {
               icon: const Icon(Icons.sync_rounded, size: 18),
               label: const Text('Sync now'),
             ),
-          ),
-          const SizedBox(height: 8),
-          Align(
-            alignment: Alignment.centerLeft,
-            child: TextButton(
-              onPressed: () => AccountService.instance.signOut(),
-              child: const Text('Sign out'),
-            ),
-          ),
-          Text(
-            'Signing out stops sync. Nothing on this device is removed.',
-            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
           ),
         ],
       ),

@@ -1,7 +1,7 @@
 /// What the free tier includes, and what activation unlocks.
 ///
 /// The free tier is the whole app running locally: goals, milestones, tasks,
-/// schedule, streaks, analytics, and file backup/restore. Paid adds the things
+/// schedule, streaks and analytics. Paid adds the things
 /// that either cost money to run or only make sense across devices.
 class Entitlements {
   const Entitlements._();

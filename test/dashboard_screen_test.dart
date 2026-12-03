@@ -167,7 +167,7 @@ void main() {
         reason: 'the companion leads the page');
     expect(find.textContaining('Adopt a pet', findRichText: true), findsOneWidget);
     expect(find.text('🪙 12'), findsOneWidget);
-    expect(find.text('Lv 3'), findsOneWidget);
+    expect(find.text('Lv 3'), findsNothing, reason: 'level lives on the Me tab');
     expect(find.text('🔥 7'), findsOneWidget, reason: 'streak on the card');
     expect(find.text("Today's tasks"), findsOneWidget);
     expect(find.byType(DailyHabitsSection), findsOneWidget);
