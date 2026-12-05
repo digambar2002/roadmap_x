@@ -1,6 +1,8 @@
 import 'package:isar_community/isar.dart';
 
 import '../db/isar_service.dart';
+import '../gamification/progress_engine.dart';
+import '../gamification/reward_events.dart';
 import '../models/models.dart';
 import 'habit_customization_service.dart';
 import 'local_changes.dart';
@@ -75,6 +77,8 @@ class HabitCheckinService {
     // without needing a tombstone.
     final existing =
         await _db.habitCheckins.filter().uidEqualTo(uid).findFirst();
+    final wasChecked =
+        existing != null && existing.isChecked && existing.deletedAt == null;
     final row = existing ?? (HabitCheckin()..uid = uid);
     row
       ..dayKey = dayKey
@@ -84,6 +88,7 @@ class HabitCheckinService {
       ..updatedAt = DateTime.now();
 
     await _db.writeTxn(() async => _db.habitCheckins.put(row));
+    if (value && !wasChecked) RewardEvents.instance.earned(XpRules.habit);
     await LocalChanges.instance.notify();
   }
 

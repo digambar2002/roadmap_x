@@ -164,15 +164,15 @@ abstract final class Tours {
       target: 'pet.needs',
       emoji: '🍖',
       title: 'Keep it cared for',
-      body: 'Food, water, fun and cleanliness drop over time. Use items from '
-          'the store to keep the bars up.',
+      body: 'Food, water, fun and cleanliness drop over time. Tap one to '
+          'help: give something you have, or buy it right there.',
     ),
     WalkStep(
       target: 'pet.coins',
       emoji: '🪙',
       title: 'Coins',
-      body: 'You earn coins from XP: finishing habits, tasks, perfect days '
-          'and focus minutes.',
+      body: 'Every 5 XP you earn is also 1 coin. Spending coins never '
+          'lowers your level. Tap the card below to see what earns what.',
     ),
     WalkStep(
       target: 'pet.store',

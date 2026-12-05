@@ -14,6 +14,7 @@ import '../../admin/providers/admin_provider.dart';
 import '../../habits/providers/habit_provider.dart';
 import '../../premium/providers/premium_provider.dart';
 import '../../settings/providers/settings_provider.dart';
+import '../../companion/presentation/rewards_sheet.dart';
 import '../../companion/providers/companion_provider.dart';
 import '../../../shared/widgets/walkthrough.dart';
 import '../../walkthrough/tours.dart';
@@ -116,6 +117,14 @@ class MeScreen extends ConsumerWidget {
                         subtitle: 'Email the developer',
                         onTap: () => _emailSupport(context),
                       ),
+                      GroupTile(
+                        icon: Icons.privacy_tip_outlined,
+                        title: 'Privacy policy',
+                        subtitle:
+                            'What we collect and why, and the terms of use',
+                        onTap: () =>
+                            _openPage(context, Entitlements.privacyPolicyUrl),
+                      ),
                     ],
                   ),
                 ),
@@ -136,6 +145,14 @@ class MeScreen extends ConsumerWidget {
                         destructive: true,
                         showChevron: false,
                         onTap: () => _signOut(context),
+                      ),
+                      GroupTile(
+                        icon: Icons.person_remove_outlined,
+                        title: 'Delete account',
+                        subtitle: 'Remove your account and all synced data',
+                        destructive: true,
+                        showChevron: false,
+                        onTap: () => _deleteAccount(context, account?.email),
                       ),
                     ],
                   ),
@@ -162,6 +179,39 @@ class MeScreen extends ConsumerWidget {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Email ${Entitlements.supportEmail}')),
       );
+    }
+  }
+
+  Future<void> _openPage(BuildContext context, String url) async {
+    final ok =
+        await launchUrl(Uri.parse(url), mode: LaunchMode.externalApplication);
+    if (!ok && context.mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text('Open $url')));
+    }
+  }
+
+  /// Deletion is done by us on request (the server needs the service role),
+  /// so this prepares the request email the public deletion page describes.
+  Future<void> _deleteAccount(BuildContext context, String? email) async {
+    final ok = await ConfirmationDialog.show(
+      context,
+      title: 'Delete your account?',
+      message: 'We will permanently delete your account and everything synced '
+          'to it within 7 days. Data on this phone stays until you clear it '
+          'in Settings. This prepares an email for you to send.',
+      confirmLabel: 'Continue',
+    );
+    if (!ok || !context.mounted) return;
+    final subject = Uri.encodeComponent('RoadmapX Account Deletion Request');
+    final body = Uri.encodeComponent(
+      'Please delete my RoadmapX account and all data linked to it.\n\n'
+      'Account email: ${email ?? ''}\n',
+    );
+    final sent = await launchUrl(Uri.parse(
+        'mailto:${Entitlements.privacyEmail}?subject=$subject&body=$body'));
+    if (!sent && context.mounted) {
+      await _openPage(context, Entitlements.deleteAccountUrl);
     }
   }
 
@@ -255,28 +305,44 @@ class _ProfileCard extends ConsumerWidget {
               ),
               if (level != null) ...[
                 const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Text(
-                      'Level ${level.level} · ${level.title}',
-                      style:
-                          tt.labelLarge?.copyWith(fontWeight: FontWeight.w700),
+                // Its own tap target: the rest of the card edits the name.
+                InkWell(
+                  borderRadius: BorderRadius.circular(8),
+                  onTap: () => showRewardsSheet(context),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 2),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Row(
+                          children: [
+                            Text(
+                              'Level ${level.level} · ${level.title}',
+                              style: tt.labelLarge
+                                  ?.copyWith(fontWeight: FontWeight.w700),
+                            ),
+                            const SizedBox(width: 4),
+                            Icon(Icons.info_outline_rounded,
+                                size: 15, color: cs.onSurfaceVariant),
+                            const Spacer(),
+                            Text(
+                              '${level.xpIntoLevel}/${level.xpForLevel} XP',
+                              style: tt.labelSmall
+                                  ?.copyWith(color: cs.onSurfaceVariant),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: level.progress,
+                            minHeight: 6,
+                            backgroundColor: cs.outline.withValues(alpha: 0.4),
+                          ),
+                        ),
+                      ],
                     ),
-                    const Spacer(),
-                    Text(
-                      '${level.xpIntoLevel}/${level.xpForLevel} XP',
-                      style:
-                          tt.labelSmall?.copyWith(color: cs.onSurfaceVariant),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 6),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(4),
-                  child: LinearProgressIndicator(
-                    value: level.progress,
-                    minHeight: 6,
-                    backgroundColor: cs.outline.withValues(alpha: 0.4),
                   ),
                 ),
               ],

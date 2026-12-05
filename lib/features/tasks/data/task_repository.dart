@@ -1,5 +1,7 @@
 import 'package:isar_community/isar.dart';
 import 'package:uuid/uuid.dart';
+import '../../../core/gamification/progress_engine.dart';
+import '../../../core/gamification/reward_events.dart';
 import '../../../core/db/isar_service.dart';
 import '../../../core/models/models.dart';
 import '../../../core/services/local_changes.dart';
@@ -331,7 +333,10 @@ class TaskRepository {
       }
       if (undo != null) await _db.tasks.put(undo);
     });
-    if (task.isCompleted && !silent) SoundService.instance.play(Sfx.done);
+    if (task.isCompleted && !silent) {
+      SoundService.instance.play(Sfx.done);
+      RewardEvents.instance.earned(XpRules.task);
+    }
     await LocalChanges.instance.notify();
   }
 

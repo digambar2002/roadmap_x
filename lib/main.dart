@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'shared/widgets/reward_burst.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:workmanager/workmanager.dart';
@@ -291,7 +292,7 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
         // Inside MaterialApp the theme is localized, so its text styles have
         // real sizes and the desktop scale can be applied to them.
         data: AppTheme.densifyForPointer(Theme.of(context)),
-        child: child ?? const SizedBox.shrink(),
+        child: RewardBurstHost(child: child ?? const SizedBox.shrink()),
       ),
     );
   }

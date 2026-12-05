@@ -303,7 +303,8 @@ class _FocusTimerScreenState extends ConsumerState<FocusTimerScreen>
                     Text(
                       _todayMinutes > 0
                           ? '$_todayMinutes min focused today · '
-                              '+${XpRules.focusMinute} XP per minute'
+                              '+${XpRules.focusMinute} XP a minute, '
+                              '1 coin every $xpPerCoin'
                           : 'Every focused minute earns XP and coins.',
                       style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                     ),

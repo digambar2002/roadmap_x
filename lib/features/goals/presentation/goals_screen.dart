@@ -9,7 +9,6 @@ import '../../../core/utils/progress_utils.dart';
 import '../../../shared/widgets/empty_state.dart';
 import '../../premium/presentation/premium_gate.dart';
 import '../../../shared/widgets/progress_bar.dart';
-import '../../../shared/widgets/progress_ring.dart';
 import '../../../shared/widgets/confirmation_dialog.dart';
 import '../../../shared/widgets/item_actions.dart';
 import '../../ai_goal/presentation/ai_goal_sheet.dart';
@@ -482,9 +481,11 @@ class _GoalCard extends ConsumerWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
+                      // Full name (two lines), with the priority and the
+                      // description underneath rather than squeezing it.
                       Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          // Emoji + name
                           Text(goal.emoji,
                               style: const TextStyle(fontSize: 28)),
                           const SizedBox(width: 12),
@@ -492,56 +493,54 @@ class _GoalCard extends ConsumerWidget {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                Row(
-                                  children: [
-                                    Flexible(
-                                      child: Text(
-                                        goal.name,
-                                        style: tt.titleMedium?.copyWith(
-                                          fontWeight: FontWeight.w600,
-                                        ),
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                      ),
-                                    ),
-                                    if (priorityBadge != null) ...[
-                                      const SizedBox(width: 8),
-                                      priorityBadge,
-                                    ],
-                                  ],
+                                Text(
+                                  goal.name,
+                                  style: tt.titleMedium?.copyWith(
+                                    fontWeight: FontWeight.w600,
+                                    height: 1.2,
+                                  ),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
-                                if (goal.description.isNotEmpty)
+                                if (goal.description.isNotEmpty) ...[
+                                  const SizedBox(height: 2),
                                   Text(
                                     goal.description,
-                                    style: tt.bodySmall,
+                                    style: tt.bodySmall
+                                        ?.copyWith(color: cs.onSurfaceVariant),
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                   ),
+                                ],
+                                if (priorityBadge != null) ...[
+                                  const SizedBox(height: 6),
+                                  priorityBadge,
+                                ],
                               ],
-                            ),
-                          ),
-                          // Progress ring
-                          ProgressRing(
-                            percent: progress.percent,
-                            color: goalColor,
-                            size: 44,
-                            strokeWidth: 4,
-                            child: Text(
-                              '${(progress.percent * 100).toInt()}%',
-                              style: TextStyle(
-                                fontSize: 9,
-                                fontWeight: FontWeight.w600,
-                                color: goalColor,
-                              ),
                             ),
                           ),
                         ],
                       ),
-                      const SizedBox(height: 12),
-                      ProgressBar(
-                        percent: progress.percent,
-                        color: goalColor,
-                        height: 5,
+                      const SizedBox(height: 14),
+                      // One progress display, with its number.
+                      Row(
+                        children: [
+                          Expanded(
+                            child: ProgressBar(
+                              percent: progress.percent,
+                              color: goalColor,
+                              height: 6,
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          Text(
+                            '${(progress.percent * 100).round()}%',
+                            style: tt.labelLarge?.copyWith(
+                              fontWeight: FontWeight.w700,
+                              color: goalColor,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 8),
                       GoalPaceLine(goalId: goal.id),
@@ -551,11 +550,16 @@ class _GoalCard extends ConsumerWidget {
                           Icon(Icons.flag_outlined,
                               size: 13, color: cs.onSurfaceVariant),
                           const SizedBox(width: 4),
-                          Text(
-                            '${progress.milestones} milestones · ${progress.done}/${progress.total} tasks',
-                            style: tt.bodySmall,
+                          Expanded(
+                            child: Text(
+                              '${progress.done} of ${progress.total} tasks · '
+                              '${progress.milestones} '
+                              'milestone${progress.milestones == 1 ? '' : 's'}',
+                              style: tt.bodySmall,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
                           ),
-                          const Spacer(),
                           _DateBadge(
                             date: goal.targetDate,
                             color: goalColor,

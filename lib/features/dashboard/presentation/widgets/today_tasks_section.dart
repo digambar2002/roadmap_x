@@ -48,11 +48,13 @@ class TodayTasksSection extends ConsumerWidget {
       loading: () => const SizedBox(height: 60),
       error: (_, __) => const SizedBox.shrink(),
       data: (data) {
-        // Most urgent first: anything late, then today, then the rest of the
-        // week — the same order the Today screen uses.
-        final ordered = [...data.overdue, ...data.dueToday, ...data.thisWeek];
+        // Only what is actually due: anything late, then today. The rest of
+        // the week used to be mixed in, so "Today's tasks" listed tasks that
+        // weren't due today and disagreed with the "done today" count.
+        final ordered = [...data.overdue, ...data.dueToday];
         final shown = ordered.take(maxShown).toList();
-        final remaining = ordered.length - shown.length;
+        final remainingToday = ordered.length - shown.length;
+        final laterThisWeek = data.thisWeek.length;
 
         // Height changes (a task added, ticked off or rescheduled) ease in
         // rather than jumping the page below.
@@ -108,24 +110,17 @@ class TodayTasksSection extends ConsumerWidget {
                     taskCtx: ctx,
                     onToggle: () => _toggle(ref, ctx),
                   ),
-                if (remaining > 0)
-                  Padding(
-                    padding: const EdgeInsets.only(top: 2),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => context.push('/tasks'),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(
-                            vertical: 6, horizontal: 4),
-                        child: Text(
-                          '+$remaining more',
-                          style: tt.bodySmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
-                        ),
-                      ),
-                    ),
+                if (remainingToday > 0)
+                  _FooterLink(
+                    text: '$remainingToday more due today',
+                    onTap: () => context.push('/tasks'),
                   ),
               ],
+              if (laterThisWeek > 0)
+                _FooterLink(
+                  text: '$laterThisWeek more later this week',
+                  onTap: () => context.push('/tasks'),
+                ),
               // Captured tasks with no date or goal yet: a gentle nudge to
               // sort them, without crowding today's list.
               if (data.inbox.isNotEmpty)
@@ -143,7 +138,7 @@ class TodayTasksSection extends ConsumerWidget {
                               size: 16, color: Color(0xFFA78BFA)),
                           const SizedBox(width: 6),
                           Text(
-                            'Inbox · ${data.inbox.length} to sort',
+                            '${data.inbox.length} in Inbox without a date',
                             style: tt.bodySmall?.copyWith(
                               color: const Color(0xFFA78BFA),
                               fontWeight: FontWeight.w600,
@@ -283,6 +278,39 @@ class _NothingDue extends StatelessWidget {
             ),
             Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// A quiet "see more" line under the list.
+class _FooterLink extends StatelessWidget {
+  const _FooterLink({required this.text, required this.onTap});
+
+  final String text;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Padding(
+      padding: const EdgeInsets.only(top: 2),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 6, horizontal: 4),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(text,
+                  style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant)),
+              Icon(Icons.chevron_right_rounded,
+                  size: 16, color: cs.onSurfaceVariant),
+            ],
+          ),
         ),
       ),
     );

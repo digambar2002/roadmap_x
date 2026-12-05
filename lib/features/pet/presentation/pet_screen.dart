@@ -8,6 +8,7 @@ import '../../../core/layout/adaptive_sheet.dart';
 import '../../../core/layout/breakpoints.dart';
 import '../../../shared/widgets/grouped_list.dart';
 import '../../../shared/widgets/item_actions.dart';
+import '../../companion/presentation/rewards_sheet.dart';
 import '../domain/pet_domain.dart';
 import '../providers/pet_provider.dart';
 import 'pet_avatar.dart';
@@ -65,6 +66,33 @@ class _PetScreenState extends ConsumerState<PetScreen> {
       SoundService.instance.play(Sfx.nope);
       _toast(e.message);
     }
+  }
+
+  /// Tapping a need: offer the items that help it — ones already in the
+  /// basket first ("Give"), then the store's ("Buy & give"), so caring for
+  /// the pet is one tap from the need itself instead of a trip to the store.
+  Future<void> _care(PetState pet, PetNeed need) async {
+    HapticFeedback.selectionClick();
+    if (pet.need(need) >= 95) {
+      _toast('${pet.name} doesn\u2019t need that right now.');
+      return;
+    }
+    final item = await showAdaptiveSheet<StoreItem>(
+      context: context,
+      builder: (_) => _CareSheet(pet: pet, need: need),
+    );
+    if (item == null || !mounted) return;
+    if ((pet.inventory[item.id] ?? 0) == 0) {
+      try {
+        await ref.read(petControllerProvider.notifier).purchase(item);
+        SoundService.instance.play(Sfx.coin);
+      } on PetActionError catch (e) {
+        SoundService.instance.play(Sfx.nope);
+        _toast(e.message);
+        return;
+      }
+    }
+    await _use(item);
   }
 
   Future<void> _pat() async {
@@ -128,6 +156,7 @@ class _PetScreenState extends ConsumerState<PetScreen> {
                       actionEmoji: _actionEmoji,
                       onPat: _pat,
                       onUse: _use,
+                      onCare: (need) => _care(pet, need),
                       onRename: () => _rename(pet),
                       onStore: () => StoreSheet.show(context),
                       onChangePet: () => showAdaptiveSheet<void>(
@@ -152,6 +181,7 @@ class _PetRoom extends ConsumerWidget {
     required this.actionEmoji,
     required this.onPat,
     required this.onUse,
+    required this.onCare,
     required this.onRename,
     required this.onStore,
     required this.onChangePet,
@@ -163,6 +193,7 @@ class _PetRoom extends ConsumerWidget {
   final String? actionEmoji;
   final VoidCallback onPat;
   final ValueChanged<StoreItem> onUse;
+  final ValueChanged<PetNeed> onCare;
   final VoidCallback onRename;
   final VoidCallback onStore;
   final VoidCallback onChangePet;
@@ -253,7 +284,13 @@ class _PetRoom extends ConsumerWidget {
             child: Row(
               children: [
                 for (final need in PetNeed.values)
-                  Expanded(child: _NeedRing(need: need, value: pet.need(need))),
+                  Expanded(
+                    child: _NeedRing(
+                      need: need,
+                      value: pet.need(need),
+                      onTap: () => onCare(need),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -271,8 +308,8 @@ class _PetRoom extends ConsumerWidget {
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(
-                    'Nothing in the basket yet. Buy food and water, then tap '
-                    'an item to give it to ${pet.name}.',
+                    'Tap a need above to feed, wash or play with '
+                    '${pet.name}. Spare items you buy wait here.',
                     style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                   ),
                 ),
@@ -717,9 +754,10 @@ Color needColor(double v) {
 }
 
 class _NeedRing extends StatelessWidget {
-  const _NeedRing({required this.need, required this.value});
+  const _NeedRing({required this.need, required this.value, this.onTap});
   final PetNeed need;
   final double value;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -727,46 +765,181 @@ class _NeedRing extends StatelessWidget {
     final color = needColor(value);
     final low = value < lowNeed;
     return Semantics(
+      button: onTap != null,
       label: '${need.label} ${value.round()} percent',
-      child: Column(
-        children: [
-          SizedBox(
-            width: 62,
-            height: 62,
-            child: TweenAnimationBuilder<double>(
-              tween: Tween(end: value / 100),
-              duration: const Duration(milliseconds: 500),
-              builder: (_, v, __) => Stack(
-                alignment: Alignment.center,
-                children: [
-                  SizedBox.expand(
-                    child: CircularProgressIndicator(
-                      value: v,
-                      strokeWidth: 6,
-                      strokeCap: StrokeCap.round,
-                      backgroundColor: cs.outline.withValues(alpha: 0.35),
-                      valueColor: AlwaysStoppedAnimation(color),
-                    ),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(16),
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 4),
+          child: Column(
+            children: [
+              SizedBox(
+                width: 62,
+                height: 62,
+                child: TweenAnimationBuilder<double>(
+                  tween: Tween(end: value / 100),
+                  duration: const Duration(milliseconds: 500),
+                  builder: (_, v, __) => Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      SizedBox.expand(
+                        child: CircularProgressIndicator(
+                          value: v,
+                          strokeWidth: 6,
+                          strokeCap: StrokeCap.round,
+                          backgroundColor: cs.outline.withValues(alpha: 0.35),
+                          valueColor: AlwaysStoppedAnimation(color),
+                        ),
+                      ),
+                      Text(need.emoji, style: const TextStyle(fontSize: 24)),
+                    ],
                   ),
-                  Text(need.emoji, style: const TextStyle(fontSize: 24)),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                need.label,
+                style: TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w700,
+                  color: low ? color : null,
+                ),
+              ),
+              Text(
+                '${value.round()}%',
+                style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// What can help one need: owned items first, then what the store sells.
+/// Pops with the chosen item; buying happens in the caller.
+class _CareSheet extends ConsumerWidget {
+  const _CareSheet({required this.pet, required this.need});
+
+  final PetState pet;
+  final PetNeed need;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final coins = ref.watch(coinBalanceProvider);
+    final items = [
+      for (final i in storeItems)
+        if (i.suits(pet.species) && (i.effects[need] ?? 0) > 0) i,
+    ]..sort((a, b) {
+        int has(StoreItem i) => (pet.inventory[i.id] ?? 0) > 0 ? 1 : 0;
+        final owned = has(b) - has(a);
+        if (owned != 0) return owned;
+        return a.price.compareTo(b.price);
+      });
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 20, 20, 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(need.emoji, style: const TextStyle(fontSize: 26)),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    '${need.label} for ${pet.name}',
+                    style: tt.titleLarge?.copyWith(fontWeight: FontWeight.w700),
+                  ),
+                ),
+                _CoinPill(coins: coins),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Text(
+              '${pet.need(need).round()}% now. Pick something to give.',
+              style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+            ),
+            const SizedBox(height: 12),
+            for (final item in items) ...[
+              _CareOption(
+                item: item,
+                need: need,
+                owned: pet.inventory[item.id] ?? 0,
+                affordable: coins >= item.price,
+                onTap: () => Navigator.pop(context, item),
+              ),
+              const SizedBox(height: 8),
+            ],
+            if (items.isEmpty)
+              Text('Nothing in the store helps with this yet.',
+                  style: tt.bodyMedium),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _CareOption extends StatelessWidget {
+  const _CareOption({
+    required this.item,
+    required this.need,
+    required this.owned,
+    required this.affordable,
+    required this.onTap,
+  });
+
+  final StoreItem item;
+  final PetNeed need;
+  final int owned;
+  final bool affordable;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final has = owned > 0;
+    return SurfaceCard(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(14, 10, 10, 10),
+        child: Row(
+          children: [
+            Text(item.emoji, style: const TextStyle(fontSize: 28)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(item.name,
+                      style:
+                          tt.bodyLarge?.copyWith(fontWeight: FontWeight.w600)),
+                  Text(
+                    '${need.emoji} +${item.effects[need]!.round()}'
+                    '${has ? ' · you have $owned' : ''}',
+                    style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                  ),
                 ],
               ),
             ),
-          ),
-          const SizedBox(height: 6),
-          Text(
-            need.label,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w700,
-              color: low ? color : null,
-            ),
-          ),
-          Text(
-            '${value.round()}%',
-            style: TextStyle(fontSize: 11, color: cs.onSurfaceVariant),
-          ),
-        ],
+            if (has)
+              FilledButton(onPressed: onTap, child: const Text('Give'))
+            else
+              FilledButton.tonal(
+                onPressed: affordable ? onTap : null,
+                child: Text(affordable
+                    ? 'Buy & give · ${item.price}'
+                    : '${item.price} coins'),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -892,28 +1065,55 @@ class _EarnCoinsCard extends StatelessWidget {
           ),
         );
     return SurfaceCard(
-      padding: const EdgeInsets.all(14),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            'Earn coins by getting things done',
-            style: TextStyle(
-              fontWeight: FontWeight.w700,
-              color: cs.onSurface,
-            ),
-          ),
-          const SizedBox(height: 8),
-          Wrap(
-            spacing: 6,
-            runSpacing: 6,
+      padding: EdgeInsets.zero,
+      child: InkWell(
+        onTap: () => showRewardsSheet(context),
+        child: Padding(
+          padding: const EdgeInsets.all(14),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              chip('Habit +${XpRules.habit ~/ xpPerCoin}'),
-              chip('Task +${XpRules.task ~/ xpPerCoin}'),
-              chip('Perfect day +${XpRules.perfectDay ~/ xpPerCoin}'),
+              Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      'Earn coins by getting things done',
+                      style: TextStyle(
+                        fontWeight: FontWeight.w700,
+                        color: cs.onSurface,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    'How it works',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: cs.primary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 2),
+              Text(
+                'Every $xpPerCoin XP you earn is also 1 coin.',
+                style: TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  chip('Habit +${XpRules.habit ~/ xpPerCoin}'),
+                  chip('Task +${XpRules.task ~/ xpPerCoin}'),
+                  chip('Focus +1 per $xpPerCoin min'),
+                  chip('Perfect day +${XpRules.perfectDay ~/ xpPerCoin}'),
+                  chip('Goal +${XpRules.goal ~/ xpPerCoin}'),
+                ],
+              ),
             ],
           ),
-        ],
+        ),
       ),
     );
   }

@@ -20,6 +20,17 @@ class Entitlements {
   /// whichever address you actually watch.
   static const String supportEmail = 'digambar.chaudhari@networcx.io';
 
+  /// Where account and data deletion requests go. The public deletion page
+  /// (Play Store requirement) tells people to write here.
+  static const String privacyEmail = 'support@naviwix.com';
+
+  /// Public pages, also linked from the Play Store listing.
+  static const String privacyPolicyUrl =
+      'https://naviwix.com/roadmapx/privacy-policy';
+  static const String termsUrl = 'https://naviwix.com/roadmapx/terms';
+  static const String deleteAccountUrl =
+      'https://naviwix.com/roadmapx/delete-account';
+
   static const String productName = 'RoadmapX Premium';
 
   static const List<String> perks = [

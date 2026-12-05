@@ -393,8 +393,9 @@ class _GoalHeroHeader extends ConsumerWidget {
                     Expanded(
                       child: Text(
                         goal.name,
-                        style: tt.titleLarge
-                            ?.copyWith(fontWeight: FontWeight.w700),
+                        style: tt.titleLarge?.copyWith(
+                            fontWeight: FontWeight.w700, height: 1.2),
+                        maxLines: 2,
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
@@ -474,6 +475,15 @@ class _MilestonesList extends ConsumerStatefulWidget {
 class _MilestonesListState extends ConsumerState<_MilestonesList> {
   final Map<int, bool> _expanded = {};
 
+  int? _currentMilestoneId(List<Milestone> milestones) {
+    for (final ms in milestones) {
+      final tasks = ref.watch(tasksForMilestoneProvider(ms.id)).valueOrNull;
+      if (tasks == null) return null;
+      if (tasks.isEmpty || tasks.any((t) => !t.isCompleted)) return ms.id;
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
     final msAsync = ref.watch(milestonesForGoalProvider(widget.goalId));
@@ -507,15 +517,20 @@ class _MilestonesListState extends ConsumerState<_MilestonesList> {
             },
             itemBuilder: (context, i) {
               final ms = milestones[i];
+              // The first milestone with work left is open unless the user
+              // closed it: a goal page with every milestone shut showed no
+              // tasks at all.
+              final currentId = _currentMilestoneId(milestones);
               final card = _MilestoneCard(
                 index: i,
                 goalId: widget.goalId,
                 milestone: ms,
                 goalColor: widget.goalColor,
                 onComplete: widget.onMilestoneComplete,
-                isExpanded: _expanded[ms.id] ?? false,
+                isExpanded: _expanded[ms.id] ?? ms.id == currentId,
                 onToggle: () => setState(
-                  () => _expanded[ms.id] = !(_expanded[ms.id] ?? false),
+                  () => _expanded[ms.id] =
+                      !(_expanded[ms.id] ?? ms.id == currentId),
                 ),
               );
               return KeyedSubtree(
@@ -919,6 +934,8 @@ class _TaskRow extends ConsumerWidget {
                   ],
                 ),
               ),
+              if (!task.isCompleted && task.dueDate != null)
+                _DueChip(due: task.dueDate!),
               // Priority dot
               if (task.repeat != null)
                 const Padding(
@@ -1031,4 +1048,36 @@ class _DetailProgress {
   final int total;
   final int streak;
   const _DetailProgress(this.percent, this.done, this.total, this.streak);
+}
+
+/// "Today", "Overdue", "Tomorrow" or a short date, on an open task.
+class _DueChip extends StatelessWidget {
+  const _DueChip({required this.due});
+
+  final DateTime due;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final days = AppDateUtils.daysUntil(due);
+    final (label, color) = switch (days) {
+      < 0 => ('Overdue', cs.error),
+      0 => ('Today', const Color(0xFFE08A00)),
+      1 => ('Tomorrow', cs.primary),
+      _ => (AppDateUtils.formatShortDate(due), cs.onSurfaceVariant),
+    };
+    return Container(
+      margin: const EdgeInsets.only(left: 6, top: 1),
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: color.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(999),
+      ),
+      child: Text(
+        label,
+        style:
+            TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: color),
+      ),
+    );
+  }
 }

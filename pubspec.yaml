@@ -2,7 +2,7 @@ name: roadmap_x
 description: "RoadmapX — Personal goal and milestone tracker."
 publish_to: 'none'
 
-version: 1.0.0+1
+version: 1.0.0+2
 
 environment:
   sdk: ^3.5.0
@@ -72,11 +72,14 @@ flutter_launcher_icons:
 
   android: true
   min_sdk_android: 21
-  # Android masks the icon to a circle/squircle and composites it over this
-  # colour, so the source needs padding around the artwork or the mask clips it.
-  adaptive_icon_background: "assets/icon/app_icon_background.png"
+  # Android masks the icon to a circle/squircle over this flat colour. The
+  # foreground PNG already has the art sized for the visible middle 72 of
+  # 108 dp, so no extra inset. The monochrome layer is the Android 13+
+  # themed icon.
+  adaptive_icon_background: "#11142D"
   adaptive_icon_foreground: "assets/icon/app_icon_foreground.png"
-  adaptive_icon_foreground_inset: 8
+  adaptive_icon_foreground_inset: 0
+  adaptive_icon_monochrome: "assets/icon/app_icon_monochrome.png"
 
   ios: true
   # iOS forbids transparency in app icons and will reject an alpha channel at
@@ -86,8 +89,8 @@ flutter_launcher_icons:
   web:
     generate: true
     image_path: "assets/icon/app_icon.png"
-    background_color: "#472BE6"
-    theme_color: "#472BE6"
+    background_color: "#11142D"
+    theme_color: "#11142D"
 
   macos:
     generate: true

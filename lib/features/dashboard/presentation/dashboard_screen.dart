@@ -487,8 +487,10 @@ class _TodayScheduleList extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    // No extra inset: these cards line up with the habit and task cards
+    // above them.
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 16),
+      padding: EdgeInsets.zero,
       child: Column(
         children: items.asMap().entries.map((e) {
           return _ScheduleRow(
