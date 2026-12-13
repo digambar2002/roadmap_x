@@ -1,5 +1,6 @@
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../core/billing/billing_service.dart';
 import '../../../core/sync/account_service.dart';
 import '../../../core/sync/sync_service.dart';
 
@@ -28,4 +29,29 @@ final syncAvailableProvider = Provider<bool>((ref) {
 
 final syncStatusProvider = StreamProvider<SyncStatus>((ref) {
   return SyncService.instance.changes;
+});
+
+/// Google Play plans and purchase progress.
+final billingProvider = StreamProvider<BillingState>((ref) async* {
+  yield BillingService.instance.state;
+  yield* BillingService.instance.changes;
+});
+
+/// Whether this account's Premium comes from a Google Play subscription (as
+/// opposed to a grant made by hand), so "Manage subscription" only shows when
+/// there is something in Play to manage.
+final hasPlaySubscriptionProvider = FutureProvider<bool>((ref) async {
+  final account = ref.watch(accountProvider).valueOrNull;
+  final userId = account?.userId;
+  if (userId == null || !AccountService.instance.isReady) return false;
+  try {
+    final rows = await AccountService.instance.client
+        .from('play_subscriptions')
+        .select('purchase_token')
+        .eq('user_id', userId)
+        .limit(1);
+    return rows.isNotEmpty;
+  } catch (_) {
+    return false;
+  }
 });

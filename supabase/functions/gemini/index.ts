@@ -13,13 +13,25 @@
 //      A request that never gets a good answer is handed back.
 // Errors keep Google's shape so the app handles them the same way.
 //
+// The model behind it is picked by an admin (Admin → AI → Provider, stored
+// in ai_settings.provider): Google Gemini, or a model on NVIDIA's API. The
+// app always speaks Gemini's format; for NVIDIA the request and the answer
+// are translated here, so switching needs no app update.
+//
 // Deploy:
 //   supabase secrets set GEMINI_API_KEY=your-key
 //   supabase secrets set AI_MODEL=gemini-3.8-flash      # optional
+//   supabase secrets set NVIDIA_API_KEY=nvapi-...       # for the NVIDIA provider
+//   supabase secrets set NVIDIA_MODEL=moonshotai/kimi-k3.1-pro   # optional
 //   supabase functions deploy gemini
 import { createClient } from "jsr:@supabase/supabase-js@2";
 
 const MODEL = Deno.env.get("AI_MODEL") ?? "gemini-3.8-flash";
+const NVIDIA_MODEL = Deno.env.get("NVIDIA_MODEL") ?? "moonshotai/kimi-k3.1-pro";
+// Sent as reasoning_effort; set the secret to "" for a model without it.
+const NVIDIA_REASONING = Deno.env.get("NVIDIA_REASONING_EFFORT") ?? "low";
+// Reasoning models can take a while; stay inside the function's time limit.
+const NVIDIA_TIMEOUT_MS = Number(Deno.env.get("NVIDIA_TIMEOUT_MS") ?? "120000");
 // Largest request body accepted, in characters. The app's biggest prompts
 // (a pasted plan plus goal context) stay well under this.
 const MAX_BODY_CHARS = Number(Deno.env.get("AI_MAX_BODY_CHARS") ?? "60000");
@@ -76,6 +88,120 @@ function sanitise(raw: unknown, maxOutputTokens: number): Record<string, unknown
       candidateCount: 1,
       ...(g.responseMimeType === "application/json" ? { responseMimeType: "application/json" } : {}),
     },
+  };
+}
+
+type Upstream = { status: number; body: string; tokens?: number; providerFault?: boolean };
+
+async function callGemini(request: Record<string, unknown>): Promise<Upstream | null> {
+  const key = Deno.env.get("GEMINI_API_KEY");
+  if (!key) return null;
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-goog-api-key": key },
+      body: JSON.stringify(request),
+    },
+  );
+  const body = await res.text();
+  let tokens: number | undefined;
+  if (res.ok) {
+    try {
+      const t = JSON.parse(body)?.usageMetadata?.totalTokenCount;
+      if (typeof t === "number") tokens = t;
+    } catch { /* accounting only */ }
+  }
+  return {
+    status: res.status,
+    body,
+    tokens,
+    // Google's own quota or key problems are ours to fix, not the user's.
+    providerFault: [400, 403, 404, 429].includes(res.status),
+  };
+}
+
+/** Drops a model's visible reasoning and any ```json fence around the answer. */
+function cleanAnswer(text: string, wantJson: boolean): string {
+  let t = text.replace(/<think>[\s\S]*?<\/think>/g, "").trim();
+  if (wantJson) {
+    const fenced = t.match(/```(?:json)?\s*([\s\S]*?)```/);
+    if (fenced) t = fenced[1].trim();
+  }
+  return t;
+}
+
+/** The same request on NVIDIA's OpenAI-style API, answered in Gemini's shape. */
+async function callNvidia(request: Record<string, unknown>): Promise<Upstream | null> {
+  const key = Deno.env.get("NVIDIA_API_KEY");
+  if (!key) return null;
+  const g = request.generationConfig as Record<string, unknown>;
+  const wantJson = g.responseMimeType === "application/json";
+  const contents = request.contents as { role: string; parts: { text: string }[] }[];
+  const messages = contents.map((c) => ({
+    role: c.role === "model" ? "assistant" : "user",
+    content: c.parts.map((p) => p.text).join("\n"),
+  }));
+  if (wantJson) {
+    messages.unshift({
+      role: "system",
+      content: "Reply with valid JSON only: no markdown, no code fences, no text before or after it.",
+    });
+  }
+  const payload: Record<string, unknown> = {
+    model: NVIDIA_MODEL,
+    messages,
+    max_tokens: g.maxOutputTokens,
+    temperature: g.temperature,
+    top_p: g.topP,
+    stream: false,
+  };
+  if (NVIDIA_REASONING) payload.reasoning_effort = NVIDIA_REASONING;
+
+  const res = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "Accept": "application/json",
+      "Authorization": `Bearer ${key}`,
+    },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(NVIDIA_TIMEOUT_MS),
+  });
+  const raw = await res.text();
+  if (!res.ok) {
+    console.error("nvidia upstream", res.status, raw.slice(0, 500));
+    return { status: res.status, body: raw, providerFault: true };
+  }
+  let data: Record<string, unknown>;
+  try {
+    data = JSON.parse(raw);
+  } catch {
+    return { status: 502, body: raw, providerFault: true };
+  }
+  const choice = (data.choices as Record<string, unknown>[] | undefined)?.[0];
+  const message = choice?.message as Record<string, unknown> | undefined;
+  const content = typeof message?.content === "string" ? message.content : "";
+  const text = cleanAnswer(content, wantJson);
+  if (!text) return { status: 502, body: raw, providerFault: true };
+  const usage = data.usage as Record<string, unknown> | undefined;
+  const tokens = typeof usage?.total_tokens === "number" ? usage.total_tokens as number : undefined;
+  return {
+    status: 200,
+    tokens,
+    body: JSON.stringify({
+      candidates: [{
+        content: { role: "model", parts: [{ text }] },
+        finishReason: choice?.finish_reason === "length" ? "MAX_TOKENS" : "STOP",
+        index: 0,
+      }],
+      usageMetadata: {
+        promptTokenCount: usage?.prompt_tokens,
+        candidatesTokenCount: usage?.completion_tokens,
+        totalTokenCount: tokens,
+      },
+      modelVersion: NVIDIA_MODEL,
+    }),
   };
 }
 
@@ -141,42 +267,38 @@ Deno.serve(async (req) => {
     return geminiError(400, "INVALID_ARGUMENT", "Unsupported request.");
   }
 
-  const key = Deno.env.get("GEMINI_API_KEY");
-  if (!key) {
-    await refund();
-    return geminiError(503, "UNAVAILABLE", "AI is not configured on the server yet.");
-  }
+  // The admin's choice; Gemini if the setting can't be read.
+  const { data: settings } = await supabase.from("ai_settings").select("provider").maybeSingle();
+  const provider = settings?.provider === "nvidia" ? "nvidia" : "gemini";
 
-  let upstream: Response;
+  let upstream: Upstream | null;
   try {
-    upstream = await fetch(
-      `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "x-goog-api-key": key },
-        body: JSON.stringify(request),
-      },
-    );
+    upstream = provider === "nvidia" ? await callNvidia(request) : await callGemini(request);
   } catch (_) {
     await refund();
     return geminiError(503, "UNAVAILABLE", "Could not reach the AI. Try again.");
   }
-  const reply = await upstream.text();
-  if (!upstream.ok) await refund();
+  if (!upstream) {
+    await refund();
+    return geminiError(503, "UNAVAILABLE", "AI is not configured on the server yet.");
+  }
+  const ok = upstream.status >= 200 && upstream.status < 300;
+  if (!ok) await refund();
 
-  if (upstream.ok) {
-    try {
-      const tokens = JSON.parse(reply)?.usageMetadata?.totalTokenCount;
-      if (typeof tokens === "number") await supabase.rpc("record_ai_tokens", { n: tokens });
-    } catch {
-      // Usage accounting must never fail the user's request.
+  if (ok) {
+    if (typeof upstream.tokens === "number") {
+      try {
+        await supabase.rpc("record_ai_tokens", { n: upstream.tokens });
+      } catch {
+        // Usage accounting must never fail the user's request.
+      }
     }
-  } else if (upstream.status === 429 || upstream.status === 404 || upstream.status === 400 || upstream.status === 403) {
-    // Google's own quota or key problems are ours to fix, not the user's.
-    console.error("gemini upstream", upstream.status, reply.slice(0, 500));
+  } else if (upstream.providerFault) {
+    if (provider === "gemini") console.error("gemini upstream", upstream.status, upstream.body.slice(0, 500));
     return geminiError(503, "UNAVAILABLE", "AI is busy right now. Please try again in a few minutes.");
   }
 
+  const reply = upstream.body;
   return new Response(reply, {
     status: upstream.status,
     headers: { "Content-Type": "application/json" },

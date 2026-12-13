@@ -101,10 +101,23 @@ final dailyBriefingProvider =
 );
 
 class WeeklyCoachReviewNotifier extends AsyncNotifier<WeeklyCoachReview?> {
+  bool _busy = false;
+
   @override
   Future<WeeklyCoachReview?> build() async => null;
 
+  /// One request at a time: a second tap while one runs is ignored.
   Future<void> load({bool forceRefresh = false}) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await _load(forceRefresh: forceRefresh);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _load({bool forceRefresh = false}) async {
     if (!ref.read(hasAiCoachProvider)) {
       state = const AsyncData(null);
       return;
@@ -169,7 +182,20 @@ class AdjustPlanNotifier extends FamilyAsyncNotifier<PlanAdjustment?, int> {
     return null;
   }
 
+  bool _busy = false;
+
+  /// One request at a time: a second tap while one runs is ignored.
   Future<void> generate({String userInstruction = ''}) async {
+    if (_busy) return;
+    _busy = true;
+    try {
+      await _generate(userInstruction: userInstruction);
+    } finally {
+      _busy = false;
+    }
+  }
+
+  Future<void> _generate({String userInstruction = ''}) async {
     final service = ref.read(aiCoachServiceProvider);
     if (service == null) {
       state = AsyncError(

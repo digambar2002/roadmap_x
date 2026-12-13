@@ -65,10 +65,13 @@ class HabitCheckinService {
   Future<void> setChecked(
     DateTime date,
     String habitUid,
-    bool value,
-  ) async {
+    bool value, {
+    bool quiet = false,
+  }) async {
     if (habitUid.isEmpty) return;
-    if (value) SoundService.instance.play(Sfx.done);
+    // [quiet]: applied from the home-screen widget, possibly with the app
+    // closed, so no sound and no reward pop-up.
+    if (value && !quiet) SoundService.instance.play(Sfx.done);
     final dayKey = dayKeyFor(date);
     final uid = HabitCheckin.uidFor(dayKey, habitUid);
 
@@ -88,7 +91,9 @@ class HabitCheckinService {
       ..updatedAt = DateTime.now();
 
     await _db.writeTxn(() async => _db.habitCheckins.put(row));
-    if (value && !wasChecked) RewardEvents.instance.earned(XpRules.habit);
+    if (value && !wasChecked && !quiet) {
+      RewardEvents.instance.earned(XpRules.habit);
+    }
     await LocalChanges.instance.notify();
   }
 

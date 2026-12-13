@@ -91,7 +91,57 @@
 
         <!-- Today Tasks Home Screen Widget Provider -->
         <receiver
+            android:name=".HabitsWidgetProvider"
+            android:label="@string/habits_widget_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/habits_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".HabitsCompactWidgetProvider"
+            android:label="@string/habits_compact_widget_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/habits_compact_widget_info" />
+        </receiver>
+        <receiver
+            android:name=".NextHabitWidgetProvider"
+            android:label="@string/next_habit_widget_name"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/next_habit_widget_info" />
+        </receiver>
+
+        <!-- Redraws every widget at midnight and after a clock, timezone,
+             reboot or app update, so dates and "today" never go stale. -->
+        <receiver
+            android:name=".WidgetTickReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="com.naviwix.roadmapx.WIDGET_TICK" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+                <action android:name="android.intent.action.DATE_CHANGED" />
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
+
+        <receiver
             android:name=".TodayTasksWidgetProvider"
+            android:label="@string/today_widget_name"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -109,6 +159,12 @@
             android:name=".TodayTasksWidgetService"
             android:permission="android.permission.BIND_REMOTEVIEWS"
             android:exported="false" />
+
+        <!-- AdMob app id: set ADMOB_APP_ID in dart_defines.json for release;
+             build.gradle.kts falls back to Google's test id. -->
+        <meta-data
+            android:name="com.google.android.gms.ads.APPLICATION_ID"
+            android:value="${admobAppId}" />
 
         <!-- Don't delete the meta-data below.
              This is used by the Flutter tool to generate GeneratedPluginRegistrant.java -->

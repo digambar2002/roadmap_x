@@ -10,6 +10,7 @@ import '../providers/activity_provider.dart';
 import '../providers/analytics_provider.dart';
 import '../../../core/layout/adaptive_page.dart';
 import '../../../shared/widgets/page_title.dart';
+import '../../../shared/widgets/ad_banner.dart';
 
 class AnalyticsScreen extends ConsumerWidget {
   const AnalyticsScreen({super.key});
@@ -22,6 +23,7 @@ class AnalyticsScreen extends ConsumerWidget {
 
     return Scaffold(
       backgroundColor: cs.background,
+      bottomNavigationBar: const AdBanner(),
       body: AdaptivePage.wide(
           child: SafeArea(
         child: RefreshIndicator(

@@ -3,10 +3,32 @@ import '../../goals/data/goal_repository.dart';
 import '../../milestones/data/milestone_repository.dart';
 import '../../tasks/data/task_repository.dart';
 
+/// Plans being written right now, and plans already written, by identity.
+/// A second tap on "Save" (or a save racing a slow first one) gets the same
+/// goal back instead of creating a duplicate.
+final _inFlight = Map<AiGoalResponse, Future<int>>.identity();
+final _savedIds = Expando<int>('savedGoalId');
+
 /// Writes a goal plan — from the AI or from pasted text — as a goal with its
-/// milestones and tasks. All or nothing: if any write fails, the half-built
-/// goal is removed so a retry can't leave a partial duplicate behind.
+/// milestones and tasks, once. All or nothing: if any write fails, the
+/// half-built goal is removed so a retry can't leave a partial duplicate.
 Future<int> saveGoalPlan(AiGoalResponse plan, {String? goalName}) async {
+  final saved = _savedIds[plan];
+  if (saved != null) return saved;
+  final running = _inFlight[plan];
+  if (running != null) return running;
+  final future = _writeGoalPlan(plan, goalName: goalName);
+  _inFlight[plan] = future;
+  try {
+    final id = await future;
+    _savedIds[plan] = id;
+    return id;
+  } finally {
+    _inFlight.remove(plan);
+  }
+}
+
+Future<int> _writeGoalPlan(AiGoalResponse plan, {String? goalName}) async {
   final name = (goalName ?? plan.goal.name).trim();
   var goalId = 0;
   try {

@@ -618,3 +618,71 @@ end $$;
 
 revoke all on function public.admin_ai_usage() from public;
 grant execute on function public.admin_ai_usage() to authenticated;
+
+-- ─────────────────────────────────────────────────────────────
+-- Google Play subscriptions
+-- ─────────────────────────────────────────────────────────────
+-- The app never sets premium itself. After a purchase it sends the Play
+-- purchase token to the play-billing Edge Function, which asks Google for the
+-- subscription's real state and, if it is paid, extends profiles.premium_until
+-- to Google's expiry time. Everything else (sync RLS, AI caps) keeps reading
+-- is_premium() exactly as it did for hand-granted accounts.
+--
+-- One row per purchase token. The token is the primary key, so one purchase
+-- can never be attached to two accounts.
+
+create table if not exists public.play_subscriptions (
+  purchase_token text primary key,
+  user_id        uuid not null references auth.users on delete cascade,
+  product_id     text not null,
+  base_plan_id   text,
+  state          text not null,          -- Google's SUBSCRIPTION_STATE_*
+  expires_at     timestamptz,
+  auto_renewing  boolean,
+  updated_at     timestamptz not null default now()
+);
+
+create index if not exists play_subscriptions_user on public.play_subscriptions (user_id);
+
+alter table public.play_subscriptions enable row level security;
+
+-- Users may see their own purchases (the Premium screen shows the plan);
+-- only the Edge Function, with the service role, writes.
+drop policy if exists "read own play subscriptions" on public.play_subscriptions;
+create policy "read own play subscriptions" on public.play_subscriptions
+  for select using (auth.uid() = user_id);
+
+drop policy if exists "admins read play subscriptions" on public.play_subscriptions;
+create policy "admins read play subscriptions" on public.play_subscriptions
+  for select using (public.is_admin(auth.uid()));
+
+-- ── AI provider switch ─────────────────────────────────────
+-- Which model answers the app's AI requests: Google Gemini or a model on
+-- NVIDIA's API (build.nvidia.com). Picked by an admin in Admin → AI. The
+-- gemini Edge Function reads it on every request, so a switch applies at
+-- once, with no app update. Each provider needs its own server secret
+-- (GEMINI_API_KEY / NVIDIA_API_KEY).
+alter table public.ai_settings add column if not exists provider text
+  not null default 'gemini' check (provider in ('gemini', 'nvidia'));
+
+create or replace function public.set_ai_provider(provider text)
+returns void
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin(auth.uid()) then
+    raise exception 'not authorised';
+  end if;
+  if set_ai_provider.provider not in ('gemini', 'nvidia') then
+    raise exception 'unknown provider';
+  end if;
+  update public.ai_settings s set
+    provider = set_ai_provider.provider,
+    updated_at = now()
+  where s.id;
+end $$;
+
+revoke all on function public.set_ai_provider(text) from public;
+grant execute on function public.set_ai_provider(text) to authenticated;

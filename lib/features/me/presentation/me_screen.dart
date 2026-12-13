@@ -3,6 +3,7 @@ import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/ads/ad_service.dart';
 import '../../../core/layout/adaptive_page.dart';
 import '../../../core/layout/breakpoints.dart';
 import '../../../core/subscription/entitlements.dart';
@@ -125,6 +126,19 @@ class MeScreen extends ConsumerWidget {
                         onTap: () =>
                             _openPage(context, Entitlements.privacyPolicyUrl),
                       ),
+                      // Only where the ad consent rules apply (EEA, UK...).
+                      ValueListenableBuilder<bool>(
+                        valueListenable:
+                            AdService.instance.privacyOptionsRequired,
+                        builder: (context, required, _) => required
+                            ? GroupTile(
+                                icon: Icons.ads_click_rounded,
+                                title: 'Ad privacy choices',
+                                subtitle: 'Change how ads use your data',
+                                onTap: AdService.instance.showPrivacyOptions,
+                              )
+                            : const SizedBox.shrink(),
+                      ),
                     ],
                   ),
                 ),
@@ -216,13 +230,55 @@ class MeScreen extends ConsumerWidget {
   }
 
   Future<void> _signOut(BuildContext context) async {
+    final sync = SyncService.instance;
+    final account = AccountService.instance.state;
+    final userId = account.userId;
+
+    // Data that is a synced copy of this account leaves the phone with it:
+    // it is backed up, comes back on sign-in, and must not be inherited by
+    // whoever signs in next. Purely local data (never synced) stays.
+    if (userId == null || !sync.holdsSyncedCopy) {
+      final ok = await ConfirmationDialog.show(
+        context,
+        title: 'Sign out?',
+        message: 'Everything on this device stays here.',
+        confirmLabel: 'Sign out',
+      );
+      if (ok) await AccountService.instance.signOut();
+      return;
+    }
+
     final ok = await ConfirmationDialog.show(
       context,
       title: 'Sign out?',
-      message: 'Sync stops on this device. Everything already here stays.',
+      message: 'Your goals, habits and tasks are backed up to '
+          '${account.email ?? 'your account'}. They will be removed from '
+          'this phone and come back when you sign in again.',
       confirmLabel: 'Sign out',
     );
-    if (ok) await AccountService.instance.signOut();
+    if (!ok || !context.mounted) return;
+
+    final backedUp = await sync.flushBeforeSignOut();
+    if (!backedUp) {
+      if (!context.mounted) return;
+      final anyway = await ConfirmationDialog.show(
+        context,
+        title: 'Some changes aren\'t backed up',
+        message: 'We couldn\'t reach the server, so your latest changes are '
+            'only on this phone. Signing out now will lose them. Connect to '
+            'the internet and try again to keep them.',
+        confirmLabel: 'Sign out anyway',
+      );
+      if (!anyway) return;
+    }
+
+    await AccountService.instance.signOut();
+    await sync.forgetAccountData(userId);
+    if (context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Signed out. Your data is safe in your account.')),
+      );
+    }
   }
 }
 

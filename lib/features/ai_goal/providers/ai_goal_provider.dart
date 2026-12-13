@@ -18,6 +18,15 @@ typedef AiGoalGeneratorState = ({
 class AiGoalGenerator extends Notifier<AiGoalGeneratorState> {
   static const Duration _requestCooldown = Duration(seconds: 8);
   DateTime? _lastRequestAt;
+  bool _saving = false;
+
+  /// Seconds until another plan may be requested; 0 when it can go now.
+  int get secondsUntilReady {
+    final last = _lastRequestAt;
+    if (last == null) return 0;
+    final left = _requestCooldown - DateTime.now().difference(last);
+    return left.isNegative ? 0 : left.inSeconds + 1;
+  }
 
   @override
   AiGoalGeneratorState build() {
@@ -133,7 +142,9 @@ class AiGoalGenerator extends Notifier<AiGoalGeneratorState> {
 
   Future<int?> saveToDatabase() async {
     final result = state.result;
-    if (result == null) return null;
+    // A second tap while the first save runs must not save the plan again.
+    if (result == null || _saving) return null;
+    _saving = true;
     try {
       final goalId = await saveGoalPlan(result);
       reset();
@@ -147,6 +158,8 @@ class AiGoalGenerator extends Notifier<AiGoalGeneratorState> {
         prompt: state.prompt,
       );
       return null;
+    } finally {
+      _saving = false;
     }
   }
 

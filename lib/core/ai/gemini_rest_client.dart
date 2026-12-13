@@ -44,6 +44,7 @@ class GeminiRestClient {
     http.Client? client,
     this.proxyUrl,
     this.authToken,
+    this.refreshAuth,
   }) : _client = client ?? http.Client();
 
   /// The user's own key. Empty when calls go through [proxyUrl].
@@ -57,6 +58,11 @@ class GeminiRestClient {
   final Uri? proxyUrl;
   final Future<String?> Function()? authToken;
 
+  /// Gets a fresh sign-in token after the server rejected the current one
+  /// (it expires hourly and may not have been renewed yet after the app
+  /// sat in the background). The request is then sent once more.
+  final Future<String?> Function()? refreshAuth;
+
   bool get usesProxy => proxyUrl != null;
 
   static const _host = 'generativelanguage.googleapis.com';
@@ -69,8 +75,12 @@ class GeminiRestClient {
     // Room for the model's thinking as well as the answer: Gemini 3 thinks
     // by default, and 2048 tokens could be used up before any JSON appeared.
     int maxOutputTokens = 8192,
-    Duration timeout = const Duration(seconds: 60),
+    Duration? timeout,
   }) async {
+    // Through the app's server the answer may come from a slower reasoning
+    // model; the server allows it up to two minutes.
+    final limit =
+        timeout ?? Duration(seconds: proxyUrl != null ? 130 : 60);
     final request = {
       'contents': [
         {
@@ -98,16 +108,26 @@ class GeminiRestClient {
           message: 'Sign in to use the AI included with Premium.',
         );
       }
-      response = await _client
+      Future<http.Response> send(String bearer) => _client
           .post(
             proxyUrl!,
             headers: {
               'Content-Type': 'application/json',
-              'Authorization': 'Bearer $token',
+              'Authorization': 'Bearer $bearer',
             },
             body: jsonEncode({'model': model, 'request': request}),
           )
-          .timeout(timeout);
+          .timeout(limit);
+      var first = await send(token);
+      // An expired token is rejected before any AI quota is used, so one
+      // retry with a renewed token costs the user nothing.
+      if (first.statusCode == 401 && refreshAuth != null) {
+        final renewed = await refreshAuth!.call();
+        if (renewed != null && renewed.isNotEmpty && renewed != token) {
+          first = await send(renewed);
+        }
+      }
+      response = first;
     } else {
       response = await _client
           .post(
@@ -118,7 +138,7 @@ class GeminiRestClient {
             },
             body: jsonEncode(request),
           )
-          .timeout(timeout);
+          .timeout(limit);
     }
 
     // Always UTF-8: without a charset header `response.body` falls back to
@@ -142,7 +162,7 @@ class GeminiRestClient {
       throw const GeminiApiException(
         httpStatus: 0,
         status: 'EMPTY',
-        message: 'Gemini returned an unreadable response.',
+        message: 'The AI returned an unreadable response.',
       );
     }
 
@@ -151,7 +171,7 @@ class GeminiRestClient {
       throw GeminiApiException(
         httpStatus: 200,
         status: 'BLOCKED',
-        message: 'Gemini declined this request (${feedback['blockReason']}).',
+        message: 'The AI declined this request (${feedback['blockReason']}).',
       );
     }
 
@@ -179,7 +199,7 @@ class GeminiRestClient {
             ? 'TRUNCATED'
             : (reason == 'SAFETY' ? 'BLOCKED' : 'EMPTY'),
         message:
-            'Gemini returned no answer${reason.isEmpty ? '' : ' ($reason)'}.',
+            'The AI returned no answer${reason.isEmpty ? '' : ' ($reason)'}.',
       );
     }
     return answer;
@@ -260,14 +280,14 @@ String geminiFailureMessage(
           ? e.message
           : 'AI isn\'t available right now. Please try again later.',
       GeminiFailure.overloaded =>
-        'Gemini is busy right now. Try again in a minute.',
+        'The AI is busy right now. Try again in a minute.',
       GeminiFailure.truncated =>
         'The answer was cut off. Try again, or shorten the text.',
       GeminiFailure.blocked =>
-        'Gemini declined this request. Try rewording it.',
-      GeminiFailure.empty => 'Gemini returned an empty answer. Try again.',
+        'The AI declined this request. Try rewording it.',
+      GeminiFailure.empty => 'The AI returned an empty answer. Try again.',
       GeminiFailure.rejected =>
-        'Gemini couldn\'t process this: ${_short(e.message)}',
+        'The AI couldn\'t process this: ${_short(e.message)}',
       GeminiFailure.rateLimited => 'Too many requests. Try again shortly.',
     };
 

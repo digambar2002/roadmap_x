@@ -46,6 +46,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         // Home-screen widget deep links: roadmapx://roadmapx/<screen>.
         if (uri.path.contains('settings')) return '/settings';
         if (uri.path.contains('add')) return '/today?capture=1';
+        if (uri.path.contains('habits')) return '/habits';
         return '/today';
       }
       // Normalise other "today" links, but leave /today itself (and its

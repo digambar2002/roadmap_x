@@ -1,10 +1,11 @@
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter_hooks/flutter_hooks.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 import 'package:intl/intl.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../../core/billing/billing_service.dart';
 import '../../../core/subscription/entitlements.dart';
 import '../../../core/sync/account_service.dart';
 import '../../../core/sync/sync_service.dart';
@@ -51,7 +52,7 @@ class PremiumScreen extends ConsumerWidget {
           else if (account.isPremium)
             const _ActiveCard()
           else if (account.isSignedIn)
-            _AwaitingActivationCard(account: account)
+            _ChoosePlanCard(account: account)
           else
             const _SignedOutCard(),
           const GroupGap(),
@@ -275,10 +276,224 @@ class _SignedOutCard extends StatelessWidget {
   }
 }
 
-// ── Signed in, not yet activated ──────────────────────────
+// ── Signed in, not yet subscribed ─────────────────────────
 
-class _AwaitingActivationCard extends ConsumerWidget {
-  const _AwaitingActivationCard({required this.account});
+/// Monthly or yearly through Google Play. Where Play billing is not available
+/// (a build not installed from Play, or a desktop), falls back to asking by
+/// email so the screen is never a dead end.
+class _ChoosePlanCard extends HookConsumerWidget {
+  const _ChoosePlanCard({required this.account});
+  final AccountState account;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    final billing =
+        ref.watch(billingProvider).valueOrNull ?? BillingService.instance.state;
+    final selected = useState(BillingService.yearlyPlan);
+
+    if (!billing.available) return _EmailActivationCard(account: account);
+
+    final monthly = billing.plan(BillingService.monthlyPlan);
+    final yearly = billing.plan(BillingService.yearlyPlan);
+    final chosen = billing.plan(selected.value) ?? monthly ?? yearly;
+    int? savePercent;
+    if (monthly != null && yearly != null && monthly.micros > 0) {
+      final full = monthly.micros * 12;
+      savePercent = ((full - yearly.micros) * 100 / full).round();
+      if (savePercent <= 0) savePercent = null;
+    }
+
+    return _Card(
+      highlighted: true,
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            'Choose your plan',
+            style: tt.titleMedium?.copyWith(fontWeight: FontWeight.w700),
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Billed through Google Play. Cancel anytime.',
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+          const SizedBox(height: 16),
+          if (billing.loading && billing.plans.isEmpty)
+            const Padding(
+              padding: EdgeInsets.symmetric(vertical: 20),
+              child: Center(child: CircularProgressIndicator()),
+            )
+          else if (billing.plans.isEmpty)
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  billing.error ?? 'Plans are not available right now.',
+                  style: tt.bodyMedium?.copyWith(color: cs.onSurfaceVariant),
+                ),
+                const SizedBox(height: 8),
+                TextButton.icon(
+                  onPressed: BillingService.instance.loadPlans,
+                  icon: const Icon(Icons.refresh_rounded, size: 18),
+                  label: const Text('Try again'),
+                ),
+              ],
+            )
+          else ...[
+            if (yearly != null)
+              _PlanTile(
+                title: 'Yearly',
+                price: '${yearly.price} / year',
+                badge: savePercent != null ? 'Save $savePercent%' : null,
+                trial: yearly.freeTrial,
+                selected: chosen == yearly,
+                onTap: () => selected.value = BillingService.yearlyPlan,
+              ),
+            if (yearly != null && monthly != null) const SizedBox(height: 10),
+            if (monthly != null)
+              _PlanTile(
+                title: 'Monthly',
+                price: '${monthly.price} / month',
+                trial: monthly.freeTrial,
+                selected: chosen == monthly,
+                onTap: () => selected.value = BillingService.monthlyPlan,
+              ),
+            const SizedBox(height: 16),
+            SizedBox(
+              width: double.infinity,
+              child: FilledButton(
+                onPressed: billing.busy || chosen == null
+                    ? null
+                    : () => BillingService.instance.buy(chosen),
+                child: billing.busy
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(chosen?.freeTrial == true
+                        ? 'Start free trial'
+                        : 'Continue'),
+              ),
+            ),
+          ],
+          if (billing.error != null && billing.plans.isNotEmpty) ...[
+            const SizedBox(height: 10),
+            Text(
+              billing.error!,
+              style: tt.bodySmall?.copyWith(color: cs.error),
+            ),
+          ],
+          const SizedBox(height: 4),
+          Center(
+            child: TextButton(
+              onPressed: billing.busy ? null : BillingService.instance.restore,
+              child: const Text('Already subscribed? Restore'),
+            ),
+          ),
+          Text(
+            'Renews automatically until cancelled in Google Play. Premium '
+            'is linked to ${account.email ?? 'this account'}.',
+            style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PlanTile extends StatelessWidget {
+  const _PlanTile({
+    required this.title,
+    required this.price,
+    required this.selected,
+    required this.onTap,
+    this.badge,
+    this.trial = false,
+  });
+
+  final String title;
+  final String price;
+  final String? badge;
+  final bool trial;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Semantics(
+      selected: selected,
+      button: true,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected ? cs.primary : cs.outline,
+              width: selected ? 2 : 1,
+            ),
+            color: selected ? cs.primary.withValues(alpha: 0.06) : null,
+          ),
+          child: Row(
+            children: [
+              Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                color: selected ? cs.primary : cs.onSurfaceVariant,
+                size: 22,
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(title,
+                        style: tt.titleSmall
+                            ?.copyWith(fontWeight: FontWeight.w700)),
+                    const SizedBox(height: 2),
+                    Text(
+                      trial ? 'Free trial, then $price' : price,
+                      style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
+              if (badge != null)
+                Container(
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                  decoration: BoxDecoration(
+                    color: cs.primary,
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: Text(
+                    badge!,
+                    style: tt.labelSmall?.copyWith(
+                      color: cs.onPrimary,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// The old hand-activation flow, kept for builds without Play billing.
+class _EmailActivationCard extends StatelessWidget {
+  const _EmailActivationCard({required this.account});
   final AccountState account;
 
   Future<void> _contact(BuildContext context) async {
@@ -291,8 +506,6 @@ class _AwaitingActivationCard extends ConsumerWidget {
       'mailto:${Entitlements.supportEmail}?subject=$subject&body=$body',
     );
     if (!await launchUrl(uri) && context.mounted) {
-      // Not every desktop or emulator has a mail client registered; the
-      // address is on screen and copyable either way.
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text('Email ${Entitlements.supportEmail}')),
       );
@@ -300,10 +513,9 @@ class _AwaitingActivationCard extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tt = Theme.of(context).textTheme;
-
     return _Card(
       highlighted: true,
       child: Column(
@@ -315,44 +527,9 @@ class _AwaitingActivationCard extends ConsumerWidget {
           ),
           const SizedBox(height: 6),
           Text(
-            'Send us the account email below and we will switch sync on for '
-            'you. It usually takes a few hours.',
+            'Purchases need the Google Play version of the app. You can also '
+            'ask us to activate your account.',
             style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
-          ),
-          const SizedBox(height: 16),
-          InkWell(
-            borderRadius: BorderRadius.circular(10),
-            onTap: () async {
-              await Clipboard.setData(
-                ClipboardData(text: account.email ?? ''),
-              );
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Account email copied')),
-                );
-              }
-            },
-            child: Container(
-              width: double.infinity,
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: cs.outline),
-              ),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      account.email ?? '—',
-                      style:
-                          tt.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
-                    ),
-                  ),
-                  Icon(Icons.copy_rounded,
-                      size: 16, color: cs.onSurfaceVariant),
-                ],
-              ),
-            ),
           ),
           const SizedBox(height: 16),
           SizedBox(
@@ -382,7 +559,7 @@ class _AwaitingActivationCard extends ConsumerWidget {
                 );
               },
               icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: const Text('I have paid — check again'),
+              label: const Text('Check again'),
             ),
           ),
         ],
@@ -461,6 +638,20 @@ class _ActiveCard extends ConsumerWidget {
               label: const Text('Sync now'),
             ),
           ),
+          if (BillingService.instance.state.available &&
+              (ref.watch(hasPlaySubscriptionProvider).valueOrNull ??
+                  false)) ...[
+            const SizedBox(height: 4),
+            Center(
+              child: TextButton(
+                onPressed: () => launchUrl(
+                  BillingService.manageUrl('com.naviwix.roadmapx'),
+                  mode: LaunchMode.externalApplication,
+                ),
+                child: const Text('Manage subscription'),
+              ),
+            ),
+          ],
         ],
       ),
     );

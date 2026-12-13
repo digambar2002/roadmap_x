@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 import 'package:go_router/go_router.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../shared/widgets/ad_banner.dart';
 import '../../shared/widgets/walkthrough.dart';
 import '../layout/breakpoints.dart';
 
@@ -53,13 +54,24 @@ class _AppShellState extends ConsumerState<AppShell> {
 
     return Scaffold(
       body: widget.navigationShell,
-      bottomNavigationBar: WalkTarget(
-        id: 'shell.nav',
-        child: _BottomNav(currentIndex: index, onTap: _onTabTap),
+      bottomNavigationBar: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          // Free tier only, and only on tabs for browsing: never on Today or
+          // Habits, where people tick things off.
+          if (_bannerTabs.contains(index)) const AdBanner(padBottom: false),
+          WalkTarget(
+            id: 'shell.nav',
+            child: _BottomNav(currentIndex: index, onTap: _onTabTap),
+          ),
+        ],
       ),
     );
   }
 }
+
+/// Tabs that show the free-tier banner above the tab bar: Goals.
+const _bannerTabs = {1};
 
 class _NavItem {
   final IconData icon;

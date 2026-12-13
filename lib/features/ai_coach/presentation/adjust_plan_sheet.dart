@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../core/ai/ai_coach_service.dart';
 import '../providers/ai_coach_provider.dart';
 import 'coach_sheet_host.dart';
 
@@ -87,9 +88,18 @@ class _AdjustPlanSheetState extends ConsumerState<AdjustPlanSheet> {
                   : () => notifier.generate(
                         userInstruction: _instructionController.text,
                       ),
-              icon: const Icon(Icons.auto_awesome),
-              label: Text(
-                  state.isLoading ? 'Generating…' : 'Generate suggestions'),
+              icon: state.isLoading
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.auto_awesome),
+              label: Text(state.isLoading
+                  ? 'Thinking…'
+                  : state.valueOrNull == null
+                      ? 'Suggest changes'
+                      : 'Suggest again'),
             ),
           ),
         ),
@@ -98,20 +108,49 @@ class _AdjustPlanSheetState extends ConsumerState<AdjustPlanSheet> {
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
             child: state.when(
-              loading: () => const Center(child: CircularProgressIndicator()),
+              loading: () => Center(
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const CircularProgressIndicator(),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Reviewing your milestones and tasks…',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(color: cs.onSurfaceVariant),
+                    ),
+                  ],
+                ),
+              ),
               error: (e, _) => Center(
-                child: Text(
-                  e.toString(),
-                  style: TextStyle(color: cs.error),
-                  textAlign: TextAlign.center,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.cloud_off_rounded, color: cs.error, size: 32),
+                    const SizedBox(height: 10),
+                    Text(
+                      e is AiCoachException
+                          ? e.message
+                          : 'Could not get suggestions. Try again.',
+                      style: TextStyle(color: cs.error),
+                      textAlign: TextAlign.center,
+                    ),
+                  ],
                 ),
               ),
               data: (plan) {
                 if (plan == null) {
                   return Center(
                     child: Text(
-                      'Generate tailored adjustments for milestones and tasks.',
-                      style: Theme.of(context).textTheme.bodyMedium,
+                      'Your coach looks at your progress and suggests what to '
+                      'change: tasks to move, milestones to rethink and a '
+                      'realistic pace.',
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(color: cs.onSurfaceVariant),
                       textAlign: TextAlign.center,
                     ),
                   );
@@ -120,27 +159,28 @@ class _AdjustPlanSheetState extends ConsumerState<AdjustPlanSheet> {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(
-                        plan.rationale,
-                        style: Theme.of(context).textTheme.bodyMedium,
-                      ),
+                      if (plan.rationale.isNotEmpty)
+                        Text(
+                          plan.rationale,
+                          style: Theme.of(context).textTheme.bodyMedium,
+                        ),
                       const SizedBox(height: 12),
-                      _Section(title: 'Task changes', items: plan.taskChanges),
-                      const SizedBox(height: 10),
                       _Section(
+                        icon: Icons.checklist_rounded,
+                        title: 'Task changes',
+                        items: plan.taskChanges,
+                      ),
+                      _Section(
+                        icon: Icons.flag_outlined,
                         title: 'Milestone changes',
                         items: plan.milestoneChanges,
                       ),
-                      const SizedBox(height: 10),
-                      Container(
-                        width: double.infinity,
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: cs.primary.withOpacity(0.08),
-                          borderRadius: BorderRadius.circular(10),
+                      if (plan.paceAdvice.isNotEmpty)
+                        _Section(
+                          icon: Icons.speed_rounded,
+                          title: 'Pace',
+                          items: [plan.paceAdvice],
                         ),
-                        child: Text('Pace: ${plan.paceAdvice}'),
-                      ),
                       const SizedBox(height: 24),
                     ],
                   ),
@@ -155,29 +195,64 @@ class _AdjustPlanSheetState extends ConsumerState<AdjustPlanSheet> {
 }
 
 class _Section extends StatelessWidget {
-  const _Section({required this.title, required this.items});
+  const _Section({
+    required this.icon,
+    required this.title,
+    required this.items,
+  });
 
+  final IconData icon;
   final String title;
   final List<String> items;
 
   @override
   Widget build(BuildContext context) {
     if (items.isEmpty) return const SizedBox.shrink();
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          title,
-          style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                fontWeight: FontWeight.w700,
+    final cs = Theme.of(context).colorScheme;
+    final tt = Theme.of(context).textTheme;
+    return Container(
+      width: double.infinity,
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+        borderRadius: BorderRadius.circular(14),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(icon, size: 18, color: cs.primary),
+              const SizedBox(width: 8),
+              Text(title,
+                  style: tt.labelLarge?.copyWith(fontWeight: FontWeight.w700)),
+            ],
+          ),
+          const SizedBox(height: 6),
+          for (final item in items)
+            Padding(
+              padding: const EdgeInsets.only(top: 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(top: 7, right: 8),
+                    child: Container(
+                      width: 5,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: cs.onSurfaceVariant,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+                  Expanded(child: Text(item, style: tt.bodyMedium)),
+                ],
               ),
-        ),
-        const SizedBox(height: 4),
-        ...items.map((e) => Padding(
-              padding: const EdgeInsets.only(bottom: 2),
-              child: Text('• $e'),
-            )),
-      ],
+            ),
+        ],
+      ),
     );
   }
 }

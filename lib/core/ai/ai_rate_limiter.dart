@@ -42,7 +42,7 @@ class AiRateLimiter {
         return 'Today\'s AI limit is used up. It resets in '
             '${_humanise(until.difference(t))}.';
       }
-      return 'Gemini asked us to slow down. Try again in '
+      return 'The AI asked us to slow down. Try again in '
           '${_humanise(until.difference(t))}.';
     }
     _recent.removeWhere((r) => t.difference(r) >= const Duration(minutes: 1));
@@ -88,7 +88,7 @@ class AiRateLimiter {
   String messageFor(RateLimitKind kind) => switch (kind) {
         RateLimitKind.modelNotFree =>
           'This AI model isn\'t available. Switching to the standard one.',
-        _ => blockReason() ?? 'Gemini is busy. Try again in a minute.',
+        _ => blockReason() ?? 'The AI is busy. Try again in a minute.',
       };
 
   /// "Please retry in 37.2s" or `"retryDelay": "37s"`.

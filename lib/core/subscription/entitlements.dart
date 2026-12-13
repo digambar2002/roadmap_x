@@ -38,5 +38,6 @@ class Entitlements {
     'Cloud backup — restore onto a new phone in seconds',
     'AI coach: daily briefings, weekly reviews, and plan adjustments',
     'Unlimited goals',
+    'No ads',
   ];
 }

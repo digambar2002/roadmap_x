@@ -96,6 +96,19 @@ void main() {
       if (dir.existsSync()) dir.deleteSync(recursive: true);
     });
 
+    test('a double tap on Save creates the goal once', () async {
+      final parsed = PlanTextParser.parse(plan);
+      // Two taps in quick succession, then a third after the first finished.
+      final ids = await Future.wait([
+        saveGoalPlan(parsed, goalName: 'Once'),
+        saveGoalPlan(parsed, goalName: 'Once'),
+      ]);
+      final again = await saveGoalPlan(parsed, goalName: 'Once');
+      expect(ids.toSet(), {again});
+      expect(await isar.goals.where().count(), 1);
+      expect(await isar.tasks.where().count(), 3);
+    });
+
     test('creates the goal, its milestones and tasks in order', () async {
       final id =
           await saveGoalPlan(PlanTextParser.parse(plan), goalName: 'My 10k');

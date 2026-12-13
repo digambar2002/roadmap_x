@@ -109,5 +109,14 @@ class SyncedSettings {
     return changed;
   }
 
+  /// Removes every synced preference from this device (when an account's
+  /// data is taken off the phone at sign-out) and tells listeners.
+  Future<void> forgetAll(SharedPreferences prefs) async {
+    for (final key in syncedKeys) {
+      await prefs.remove(key);
+    }
+    if (!_controller.isClosed) _controller.add(null);
+  }
+
   Future<void> dispose() => _controller.close();
 }

@@ -54,11 +54,36 @@ final geminiRestClientProvider = Provider<GeminiRestClient?>((ref) {
       return GeminiRestClient(
         apiKey: '',
         proxyUrl: Uri.parse('${SyncConfig.supabaseUrl}/functions/v1/gemini'),
-        authToken: () async =>
-            AccountService.instance.client.auth.currentSession?.accessToken,
+        authToken: _freshAccessToken,
+        refreshAuth: _renewAccessToken,
       );
   }
 });
+
+/// The signed-in user's token, renewed first if it has expired or is about
+/// to. The app may have been in the background past the hourly expiry, and
+/// the AI call would otherwise be rejected as "session expired".
+Future<String?> _freshAccessToken() async {
+  final auth = AccountService.instance.client.auth;
+  final session = auth.currentSession;
+  if (session == null) return null;
+  final expiresAt = session.expiresAt;
+  final soon = expiresAt != null &&
+      DateTime.fromMillisecondsSinceEpoch(expiresAt * 1000)
+          .isBefore(DateTime.now().add(const Duration(minutes: 1)));
+  if (session.isExpired || soon) return _renewAccessToken();
+  return session.accessToken;
+}
+
+Future<String?> _renewAccessToken() async {
+  final auth = AccountService.instance.client.auth;
+  try {
+    final res = await auth.refreshSession();
+    return res.session?.accessToken ?? auth.currentSession?.accessToken;
+  } catch (_) {
+    return auth.currentSession?.accessToken;
+  }
+}
 
 /// Earlier builds let people paste their own Gemini key. Drop it from the
 /// device so it is not left lying around unused.

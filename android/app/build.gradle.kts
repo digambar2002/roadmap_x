@@ -1,5 +1,6 @@
 import java.util.Properties
 import java.io.FileInputStream
+import java.util.Base64
 
 plugins {
     id("com.android.application")
@@ -14,6 +15,21 @@ val keyProperties = Properties()
 if (keyPropertiesFile.exists()) {
     keyProperties.load(FileInputStream(keyPropertiesFile))
 }
+
+// Flutter hands --dart-define / --dart-define-from-file values to Gradle as
+// base64 "KEY=value" pairs. The AdMob app id is read from there so the real
+// one lives in dart_defines.json with the ad unit ids; without it, Google's
+// public test app id is used.
+val dartDefines: Map<String, String> =
+    (project.findProperty("dart-defines") as String?)
+        ?.split(",")
+        ?.mapNotNull {
+            val pair = String(Base64.getDecoder().decode(it))
+            val i = pair.indexOf('=')
+            if (i > 0) pair.substring(0, i) to pair.substring(i + 1) else null
+        }
+        ?.toMap()
+        ?: emptyMap()
 
 android {
     namespace = "com.naviwix.roadmapx"
@@ -53,6 +69,8 @@ android {
         targetSdk = flutter.targetSdkVersion
         versionCode = flutter.versionCode
         versionName = flutter.versionName
+        manifestPlaceholders["admobAppId"] =
+            dartDefines["ADMOB_APP_ID"] ?: "ca-app-pub-3940256099942544~3347511713"
     }
 
     buildTypes {

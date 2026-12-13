@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/compact_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_glass_background" android:orientation="vertical" android:padding="13dp">
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content" android:orientation="horizontal">
+        <TextView android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:text="Habits"
+            android:textColor="#F1F5F9" android:textSize="15sp" android:textStyle="bold" />
+        <TextView android:id="@+id/compact_count" android:layout_width="wrap_content" android:layout_height="wrap_content"
+            android:textColor="#A3AAB8" android:textSize="12sp" />
+    </LinearLayout>
+    <TextView android:id="@+id/compact_empty" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:gravity="center" android:text="No habits yet" android:textColor="#A3AAB8" android:textSize="12sp" android:visibility="gone" />
+    <LinearLayout android:id="@+id/c_row_0" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:layout_marginTop="10dp" android:orientation="horizontal">
+            <FrameLayout android:id="@+id/c_0" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:layout_marginStart="0dp" android:layout_marginEnd="4dp"
+                android:background="@drawable/widget_tile">
+                <TextView android:id="@+id/c_0_text" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:gravity="center" android:textColor="#E2E8F0" android:textSize="16sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/c_0_check" android:layout_width="22dp" android:layout_height="22dp"
+                    android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+            </FrameLayout>
+            <FrameLayout android:id="@+id/c_1" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:layout_marginStart="4dp" android:layout_marginEnd="0dp"
+                android:background="@drawable/widget_tile">
+                <TextView android:id="@+id/c_1_text" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:gravity="center" android:textColor="#E2E8F0" android:textSize="16sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/c_1_check" android:layout_width="22dp" android:layout_height="22dp"
+                    android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+            </FrameLayout>
+    </LinearLayout>
+    <LinearLayout android:id="@+id/c_row_1" android:layout_width="match_parent" android:layout_height="0dp" android:layout_weight="1"
+        android:layout_marginTop="8dp" android:orientation="horizontal">
+            <FrameLayout android:id="@+id/c_2" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:layout_marginStart="0dp" android:layout_marginEnd="4dp"
+                android:background="@drawable/widget_tile">
+                <TextView android:id="@+id/c_2_text" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:gravity="center" android:textColor="#E2E8F0" android:textSize="16sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/c_2_check" android:layout_width="22dp" android:layout_height="22dp"
+                    android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+            </FrameLayout>
+            <FrameLayout android:id="@+id/c_3" android:layout_width="0dp" android:layout_height="match_parent" android:layout_weight="1"
+                android:layout_marginStart="4dp" android:layout_marginEnd="0dp"
+                android:background="@drawable/widget_tile">
+                <TextView android:id="@+id/c_3_text" android:layout_width="match_parent" android:layout_height="match_parent"
+                    android:gravity="center" android:textColor="#E2E8F0" android:textSize="16sp" android:textStyle="bold" />
+                <ImageView android:id="@+id/c_3_check" android:layout_width="22dp" android:layout_height="22dp"
+                    android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+            </FrameLayout>
+    </LinearLayout>
+</LinearLayout>

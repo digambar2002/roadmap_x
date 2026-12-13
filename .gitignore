@@ -60,3 +60,4 @@ libisar.dll
 # the project's free-tier signup and email quota. Copy
 # dart_defines.example.json to dart_defines.json and fill it in locally.
 dart_defines.json
+dart_defines_testing.json

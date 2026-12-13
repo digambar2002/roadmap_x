@@ -1,0 +1,65 @@
+RoadmapX - Google Play store listing (en-GB)
+============================================
+
+1. APP NAME  (30/30 characters)
+RoadmapX: Goal & Habit Tracker
+
+2. SHORT DESCRIPTION  (79/80 characters)
+Turn goals into milestones and daily tasks, build habits and keep your streaks.
+
+3. FULL DESCRIPTION  (2750/4000 characters)
+RoadmapX turns big goals into a clear plan you can act on today. Break each goal into milestones and tasks, build daily habits around it, and see your progress add up.
+
+GOALS THAT BECOME A PLAN
+Describe a goal in a sentence and let AI build a roadmap of milestones and tasks, paste a plan you already have, start from a template, or build it yourself step by step. Each goal shows how far along you are, with milestones you can expand, collapse and reorder.
+
+A FOCUSED TODAY SCREEN
+See what is overdue, what is due today and what is coming up this week. Pick tasks from your goals for today, add new ones in seconds with quick capture, and tick them off as you go.
+
+HABITS AND STREAKS
+Add habits with your own colours, icons and repeat days, and set a reminder for each one. Track daily and overall streaks, and see every habit's history on a month calendar. Weekday-only habits are not broken by the weekend.
+
+YOUR WEEK, SCHEDULED
+Plan recurring time blocks for the days you choose and link them to a goal, so your routine supports what you are working towards.
+
+FOCUS TIMER
+Start a focus session on a task and work through it one step at a time. Every focused minute earns XP and coins.
+
+A COMPANION THAT GROWS WITH YOU
+Adopt a pet companion. Finishing tasks, ticking habits and focusing earn coins you can spend on food, drinks and toys to look after it.
+
+END-OF-DAY WRAP-UP
+Close the day by noting how it felt, then move anything unfinished to tomorrow with one tap.
+
+PROGRESS YOU CAN SEE
+Analytics show your activity over the last 7 days, how this week is going and a breakdown by goal. Create a progress card and share it or save it to your photos.
+
+HOME SCREEN WIDGETS
+Tick off habits and tasks without opening the app. Choose a Habits widget with your streak and progress, a Tasks widget, a compact habits square, or a Next habit widget with a one-tap Mark done. Widgets update as soon as something changes and roll over to the new day by themselves.
+
+REMINDERS
+Get notified when tasks are due, receive habit reminders at the times you set, and a daily nudge to plan your day.
+
+PRIVATE BY DEFAULT
+RoadmapX works without an account and keeps your data on your phone. Sign in with Google or email if you want a few AI-built plans each month and to keep your account ready for Premium.
+
+ROADMAPX PREMIUM
+An optional subscription adds:
+- Real-time sync across all your devices
+- Cloud backup, so you can restore onto a new phone
+- AI coach: daily briefings, weekly reviews and chat that adjusts your plan
+- Unlimited active goals
+- No ads
+
+Subscriptions renew automatically until cancelled. You can manage or cancel at any time in Google Play.
+
+Privacy policy: https://naviwix.com/roadmapx/privacy-policy
+Terms: https://naviwix.com/roadmapx/terms
+
+SCREENSHOT CAPTIONS (drawn on each image in screenshots/)
+- 01_today.png: Your whole day on one screen / Tasks, habits and your companion, together
+- 02_goal_plan.png: Big goals become a step-by-step plan / Milestones, deadlines and an AI coach
+- 03_ai_roadmap.png: Describe a goal. Get a roadmap. / AI builds the milestones and tasks for you
+- 04_habits.png: Build habits that stick / Streaks and a calendar for every habit
+- 05_companion.png: Stay motivated with a companion / Finish tasks, earn coins, look after your pet
+- 06_insights.png: Watch your progress add up / Weekly insights across all your goals

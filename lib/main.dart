@@ -17,6 +17,8 @@ import 'core/services/onboarding.dart';
 import 'core/services/shared_preferences_provider.dart';
 import 'core/services/synced_settings.dart';
 import 'core/services/widget_sync_service.dart';
+import 'core/ads/ad_service.dart';
+import 'core/billing/billing_service.dart';
 import 'core/sync/account_service.dart';
 import 'core/sync/sync_service.dart';
 import 'core/theme/app_theme.dart';
@@ -122,6 +124,7 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _notificationTapSub?.cancel();
+    _accountAdsSub?.cancel();
     super.dispose();
   }
 
@@ -135,6 +138,8 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
         await _syncNotifications();
         unawaited(_askForNotificationsOnce());
         await LocalChanges.instance.notify();
+        // Habits may have been ticked on the home-screen widget meanwhile.
+        if (mounted) ref.read(habitActivityTickProvider.notifier).state++;
         await _checkSharedText();
         await _settleFocus();
       });
@@ -169,6 +174,8 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
     await WidgetSyncService.instance.initLaunchListener((uri) {
       if (uri.host == 'today' || uri.path.contains('today')) {
         ref.read(appRouterProvider).go('/today');
+      } else if (uri.path.contains('habits')) {
+        ref.read(appRouterProvider).go('/habits');
       }
     });
 
@@ -181,7 +188,23 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
         .listen(_openRouteForPayload);
     await _checkSharedText();
     await _settleFocus();
+
+    // Purchases first (no UI), then ads for the free tier. Ads may show
+    // Google's consent form, so they wait until everything else has settled.
+    unawaited(BillingService.instance.init());
+    // Started once, the first time a free account (or no account) is seen —
+    // including after switching away from a Premium account mid-session.
+    void startAdsIfFree(AccountState account) {
+      if (!account.isPremium && AdService.supported) {
+        unawaited(AdService.instance.init(ref.read(sharedPreferencesProvider)));
+      }
+    }
+
+    startAdsIfFree(AccountService.instance.state);
+    _accountAdsSub = AccountService.instance.changes.listen(startAdsIfFree);
   }
+
+  StreamSubscription<AccountState>? _accountAdsSub;
 
   /// A focus session that ended while the app was closed still counts.
   Future<void> _settleFocus() async {

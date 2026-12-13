@@ -47,6 +47,21 @@ class _AdminAiScreenState extends ConsumerState<AdminAiScreen> {
     }
   }
 
+  bool _switching = false;
+
+  Future<void> _setProvider(AiProvider p) async {
+    setState(() => _switching = true);
+    try {
+      await AdminAiRepository.instance.setProvider(p);
+      ref.invalidate(adminAiLimitsProvider);
+      _toast('AI now uses ${p.label}');
+    } catch (e) {
+      _toast('Could not switch: $e');
+    } finally {
+      if (mounted) setState(() => _switching = false);
+    }
+  }
+
   Future<void> _editAccount(AiAccountUsage a, int globalDaily) async {
     final result = await showDialog<({int? limit, bool blocked})>(
       context: context,
@@ -109,6 +124,44 @@ class _AdminAiScreenState extends ConsumerState<AdminAiScreen> {
                 child: Center(child: CircularProgressIndicator()),
               )
             else ...[
+              SurfaceCard(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text('AI model', style: tt.titleSmall),
+                    const SizedBox(height: 4),
+                    Text(
+                      'Answers every AI request from now on. No app update '
+                      'needed. Each needs its key set on the server.',
+                      style: tt.bodySmall,
+                    ),
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
+                      child: SegmentedButton<AiProvider>(
+                        segments: [
+                          for (final p in AiProvider.values)
+                            ButtonSegment(
+                              value: p,
+                              label: Text(p.label),
+                              tooltip: p.detail,
+                            ),
+                        ],
+                        selected: {(saved ?? limits).provider},
+                        onSelectionChanged: _switching
+                            ? null
+                            : (s) {
+                                if (s.first != (saved ?? limits).provider) {
+                                  _setProvider(s.first);
+                                }
+                              },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 12),
               GroupCard(
                 children: [
                   GroupSwitchTile(

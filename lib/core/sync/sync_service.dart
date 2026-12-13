@@ -7,6 +7,8 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 import '../db/isar_service.dart';
 import '../models/models.dart';
 import '../services/data_export_service.dart';
+import '../services/local_changes.dart';
+import '../services/notification_service.dart';
 import '../services/synced_settings.dart';
 import 'account_service.dart';
 import 'sync_config.dart';
@@ -110,6 +112,10 @@ class SyncService {
   static const _initialisedPrefix = 'sync_initialised_';
   static const _lastSyncedKey = 'sync_last_completed_at';
 
+  /// The account whose synced data is on this device. Set when sync starts
+  /// for an account; cleared when that data is taken off the phone.
+  static const _ownerKey = 'sync_local_data_owner';
+
   /// Server collection names, which double as the keys the snapshot importer
   /// expects, so pulled rows can be fed straight through the same
   /// last-writer-wins merge that file restore uses.
@@ -169,7 +175,20 @@ class SyncService {
     });
   }
 
+  /// Account changes are applied one at a time, so two quick events can't
+  /// both start clearing or syncing over the same data.
+  Future<void> _applying = Future<void>.value();
+
   void _applyAccountState(AccountState state) {
+    _applying = _applying
+        .then((_) => _applyAccountStateAsync(state))
+        .catchError((Object _) {});
+  }
+
+  Future<void> _applyAccountStateAsync(AccountState state) async {
+    if (state.isSignedIn && state.userId != null) {
+      await _dropOtherAccountsData(state.userId!);
+    }
     if (!state.isConfigured) {
       _emit(const SyncStatus(stage: SyncStage.unavailable));
       _teardownRealtime();
@@ -194,6 +213,73 @@ class SyncService {
 
   Future<void> _markInitialised(String userId) async {
     await _prefs?.setBool('$_initialisedPrefix$userId', true);
+    await _prefs?.setString(_ownerKey, userId);
+  }
+
+  /// Which account the synced data on this device belongs to, if any.
+  ///
+  /// Builds from before the owner was recorded only left the per-account
+  /// "initialised" flag behind, so that is the fallback.
+  String? _localOwner({String? current}) {
+    final owner = _prefs?.getString(_ownerKey);
+    if (owner != null) return owner;
+    final prefs = _prefs;
+    if (prefs == null) return null;
+    if (current != null && _isInitialised(current)) return current;
+    for (final key in prefs.getKeys()) {
+      if (key.startsWith(_initialisedPrefix) && prefs.getBool(key) == true) {
+        return key.substring(_initialisedPrefix.length);
+      }
+    }
+    return null;
+  }
+
+  /// A different account signing in must never see, or upload as its own,
+  /// data that was synced from someone else's account. That data is safe in
+  /// its own account's cloud copy, so it is removed from the device.
+  Future<void> _dropOtherAccountsData(String userId) async {
+    final owner = _localOwner(current: userId);
+    if (owner == null || owner == userId) return;
+    await forgetAccountData(owner);
+  }
+
+  /// Takes one account's synced data off this device: records, synced
+  /// settings (name, pet, journal, focus history) and the bookkeeping that
+  /// would otherwise make the next sign-in skip the full download.
+  Future<void> forgetAccountData(String userId) async {
+    final prefs = _prefs;
+    await _clearLocalData();
+    if (prefs != null) {
+      await SyncedSettings.instance.forgetAll(prefs);
+      await prefs.remove('$_initialisedPrefix$userId');
+      await prefs.remove('$_cursorPrefix$userId');
+      await prefs.remove(_lastSyncedKey);
+      if (prefs.getString(_ownerKey) == userId) await prefs.remove(_ownerKey);
+    }
+    await NotificationService.instance.syncScheduleNotifications(const []);
+    await LocalChanges.instance.notify();
+  }
+
+  /// Pushes anything not yet backed up before signing out. Returns false
+  /// when some local changes could not be uploaded (offline, say), so the UI
+  /// can warn that removing the data from the phone would lose them.
+  Future<bool> flushBeforeSignOut() async {
+    if (!_account.state.canSync) return true;
+    final userId = _account.state.userId;
+    if (userId == null || !_isInitialised(userId)) return true;
+    await syncNow();
+    try {
+      return (await _collectDirty()).isEmpty;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Whether this device's data is a synced copy of the signed-in account
+  /// (and so is safe to remove at sign-out).
+  bool get holdsSyncedCopy {
+    final userId = _account.state.userId;
+    return userId != null && _localOwner(current: userId) == userId;
   }
 
   /// Anything the user could have created before signing in.

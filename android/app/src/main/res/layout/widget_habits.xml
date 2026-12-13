@@ -1,0 +1,143 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:id="@+id/habits_root" android:layout_width="match_parent" android:layout_height="match_parent"
+    android:background="@drawable/widget_glass_background" android:orientation="vertical" android:padding="14dp">
+    <LinearLayout android:id="@+id/habits_header" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:gravity="center_vertical" android:orientation="horizontal">
+        <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1" android:orientation="vertical">
+            <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="Habits"
+                android:textColor="#F1F5F9" android:textSize="18sp" android:textStyle="bold" />
+            <TextView android:id="@+id/habits_subtitle" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:maxLines="1" android:ellipsize="end" android:textColor="#A3AAB8" android:textSize="12sp" />
+        </LinearLayout>
+        <LinearLayout android:id="@+id/habits_streak" android:layout_width="wrap_content" android:layout_height="30dp"
+            android:background="@drawable/widget_pill_streak" android:gravity="center_vertical" android:orientation="horizontal"
+            android:paddingStart="9dp" android:paddingEnd="11dp">
+            <ImageView android:layout_width="15dp" android:layout_height="15dp" android:src="@drawable/ic_widget_flame" android:contentDescription="@null" />
+            <TextView android:id="@+id/habits_streak_text" android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginStart="5dp" android:textColor="#FDBA74" android:textSize="13sp" android:textStyle="bold" />
+        </LinearLayout>
+    </LinearLayout>
+    <ProgressBar android:id="@+id/habits_progress" style="@android:style/Widget.ProgressBar.Horizontal"
+        android:layout_width="match_parent" android:layout_height="6dp" android:layout_marginTop="10dp"
+        android:max="100" android:progress="0" android:progressDrawable="@drawable/widget_progress" />
+    <TextView android:id="@+id/habits_empty" android:layout_width="match_parent" android:layout_height="match_parent"
+        android:gravity="center" android:text="Add habits in RoadmapX to tick them off here"
+        android:textColor="#A3AAB8" android:textSize="13sp" android:visibility="gone" />
+        <LinearLayout android:id="@+id/habits_row_0" android:layout_width="match_parent" android:layout_height="50dp"
+            android:layout_marginTop="8dp" android:orientation="horizontal">
+            <LinearLayout android:id="@+id/tile_0" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_weight="1" android:layout_marginStart="0dp" android:layout_marginEnd="4dp"
+                android:background="@drawable/widget_tile" android:gravity="center_vertical" android:orientation="horizontal"
+                android:paddingStart="10dp" android:paddingEnd="8dp">
+                <FrameLayout android:layout_width="28dp" android:layout_height="28dp">
+                    <ImageView android:id="@+id/tile_0_dot" android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                    <ImageView android:id="@+id/tile_0_check" android:layout_width="16dp" android:layout_height="16dp"
+                        android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginStart="10dp" android:orientation="vertical">
+                    <TextView android:id="@+id/tile_0_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#F1F5F9" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tile_0_streak" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#A3AAB8" android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/tile_1" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_weight="1" android:layout_marginStart="4dp" android:layout_marginEnd="0dp"
+                android:background="@drawable/widget_tile" android:gravity="center_vertical" android:orientation="horizontal"
+                android:paddingStart="10dp" android:paddingEnd="8dp">
+                <FrameLayout android:layout_width="28dp" android:layout_height="28dp">
+                    <ImageView android:id="@+id/tile_1_dot" android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                    <ImageView android:id="@+id/tile_1_check" android:layout_width="16dp" android:layout_height="16dp"
+                        android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginStart="10dp" android:orientation="vertical">
+                    <TextView android:id="@+id/tile_1_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#F1F5F9" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tile_1_streak" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#A3AAB8" android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/habits_row_1" android:layout_width="match_parent" android:layout_height="50dp"
+            android:layout_marginTop="8dp" android:orientation="horizontal">
+            <LinearLayout android:id="@+id/tile_2" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_weight="1" android:layout_marginStart="0dp" android:layout_marginEnd="4dp"
+                android:background="@drawable/widget_tile" android:gravity="center_vertical" android:orientation="horizontal"
+                android:paddingStart="10dp" android:paddingEnd="8dp">
+                <FrameLayout android:layout_width="28dp" android:layout_height="28dp">
+                    <ImageView android:id="@+id/tile_2_dot" android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                    <ImageView android:id="@+id/tile_2_check" android:layout_width="16dp" android:layout_height="16dp"
+                        android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginStart="10dp" android:orientation="vertical">
+                    <TextView android:id="@+id/tile_2_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#F1F5F9" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tile_2_streak" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#A3AAB8" android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/tile_3" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_weight="1" android:layout_marginStart="4dp" android:layout_marginEnd="0dp"
+                android:background="@drawable/widget_tile" android:gravity="center_vertical" android:orientation="horizontal"
+                android:paddingStart="10dp" android:paddingEnd="8dp">
+                <FrameLayout android:layout_width="28dp" android:layout_height="28dp">
+                    <ImageView android:id="@+id/tile_3_dot" android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                    <ImageView android:id="@+id/tile_3_check" android:layout_width="16dp" android:layout_height="16dp"
+                        android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginStart="10dp" android:orientation="vertical">
+                    <TextView android:id="@+id/tile_3_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#F1F5F9" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tile_3_streak" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#A3AAB8" android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+        <LinearLayout android:id="@+id/habits_row_2" android:layout_width="match_parent" android:layout_height="50dp"
+            android:layout_marginTop="8dp" android:orientation="horizontal">
+            <LinearLayout android:id="@+id/tile_4" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_weight="1" android:layout_marginStart="0dp" android:layout_marginEnd="4dp"
+                android:background="@drawable/widget_tile" android:gravity="center_vertical" android:orientation="horizontal"
+                android:paddingStart="10dp" android:paddingEnd="8dp">
+                <FrameLayout android:layout_width="28dp" android:layout_height="28dp">
+                    <ImageView android:id="@+id/tile_4_dot" android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                    <ImageView android:id="@+id/tile_4_check" android:layout_width="16dp" android:layout_height="16dp"
+                        android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginStart="10dp" android:orientation="vertical">
+                    <TextView android:id="@+id/tile_4_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#F1F5F9" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tile_4_streak" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#A3AAB8" android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+            <LinearLayout android:id="@+id/tile_5" android:layout_width="0dp" android:layout_height="match_parent"
+                android:layout_weight="1" android:layout_marginStart="4dp" android:layout_marginEnd="0dp"
+                android:background="@drawable/widget_tile" android:gravity="center_vertical" android:orientation="horizontal"
+                android:paddingStart="10dp" android:paddingEnd="8dp">
+                <FrameLayout android:layout_width="28dp" android:layout_height="28dp">
+                    <ImageView android:id="@+id/tile_5_dot" android:layout_width="match_parent" android:layout_height="match_parent"
+                        android:src="@drawable/widget_dot" android:contentDescription="@null" />
+                    <ImageView android:id="@+id/tile_5_check" android:layout_width="16dp" android:layout_height="16dp"
+                        android:layout_gravity="center" android:src="@drawable/ic_widget_check" android:contentDescription="@null" />
+                </FrameLayout>
+                <LinearLayout android:layout_width="0dp" android:layout_height="wrap_content" android:layout_weight="1"
+                    android:layout_marginStart="10dp" android:orientation="vertical">
+                    <TextView android:id="@+id/tile_5_label" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#F1F5F9" android:textSize="13.5sp" android:textStyle="bold" />
+                    <TextView android:id="@+id/tile_5_streak" android:layout_width="match_parent" android:layout_height="wrap_content"
+                        android:ellipsize="end" android:maxLines="1" android:textColor="#A3AAB8" android:textSize="11sp" />
+                </LinearLayout>
+            </LinearLayout>
+        </LinearLayout>
+</LinearLayout>

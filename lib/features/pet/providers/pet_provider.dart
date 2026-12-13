@@ -64,6 +64,13 @@ class PetController extends AsyncNotifier<PetState?> {
     await _commit(buy(current, item, balance: current.balance(xp)));
   }
 
+  /// Coins given outright, e.g. for watching a rewarded ad.
+  Future<void> addBonusCoins(int coins) async {
+    final current = _now;
+    if (current == null || coins <= 0) return;
+    await _commit(current.copyWith(bonusCoins: current.bonusCoins + coins));
+  }
+
   Future<void> useItem(StoreItem item) async {
     final current = _now;
     if (current == null) return;

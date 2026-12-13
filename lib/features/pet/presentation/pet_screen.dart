@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:hooks_riverpod/hooks_riverpod.dart';
 
+import '../../../core/ads/ad_service.dart';
 import '../../../core/gamification/progress_engine.dart';
 import '../../../core/layout/adaptive_page.dart';
 import '../../../core/layout/adaptive_sheet.dart';
@@ -9,6 +10,7 @@ import '../../../core/layout/breakpoints.dart';
 import '../../../shared/widgets/grouped_list.dart';
 import '../../../shared/widgets/item_actions.dart';
 import '../../companion/presentation/rewards_sheet.dart';
+import '../../premium/providers/premium_provider.dart';
 import '../domain/pet_domain.dart';
 import '../providers/pet_provider.dart';
 import 'pet_avatar.dart';
@@ -344,6 +346,7 @@ class _PetRoom extends ConsumerWidget {
             ],
           ),
         const SizedBox(height: 14),
+        const _WatchAdCard(),
         const _EarnCoinsCard(),
       ],
     );
@@ -1037,6 +1040,130 @@ class _StoreTile extends StatelessWidget {
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Free tier only: watch a short video for a few coins, a few times a day.
+/// Entirely opt-in — nothing plays unless the user taps.
+class _WatchAdCard extends ConsumerStatefulWidget {
+  const _WatchAdCard();
+
+  @override
+  ConsumerState<_WatchAdCard> createState() => _WatchAdCardState();
+}
+
+class _WatchAdCardState extends ConsumerState<_WatchAdCard> {
+  bool _showing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    AdService.instance.ready.addListener(_refresh);
+    AdService.instance.loadRewarded();
+  }
+
+  @override
+  void dispose() {
+    AdService.instance.ready.removeListener(_refresh);
+    super.dispose();
+  }
+
+  void _refresh() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _watch() async {
+    final ads = AdService.instance;
+    if (!ads.rewardedReady) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('No video right now. Try again in a minute.')),
+      );
+      ads.loadRewarded();
+      return;
+    }
+    setState(() => _showing = true);
+    final earned = await ads.showRewarded();
+    if (earned) {
+      await ref
+          .read(petControllerProvider.notifier)
+          .addBonusCoins(AdService.rewardCoins);
+    }
+    if (!mounted) return;
+    setState(() => _showing = false);
+    if (earned) {
+      HapticFeedback.mediumImpact();
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('+${AdService.rewardCoins} coins 🪙')),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final premium = ref.watch(isPremiumProvider);
+    final ads = AdService.instance;
+    if (premium || !AdService.supported || !ads.ready.value) {
+      return const SizedBox.shrink();
+    }
+    final cs = Theme.of(context).colorScheme;
+    final left = ads.rewardsLeftToday;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 14),
+      child: SurfaceCard(
+        padding: EdgeInsets.zero,
+        child: InkWell(
+          onTap: left > 0 && !_showing ? _watch : null,
+          child: Padding(
+            padding: const EdgeInsets.all(14),
+            child: Row(
+              children: [
+                Container(
+                  width: 40,
+                  height: 40,
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF59E0B).withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: const Icon(Icons.play_circle_fill_rounded,
+                      color: Color(0xFFD97706)),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        'Watch a short video · +${AdService.rewardCoins} 🪙',
+                        style: TextStyle(
+                          fontWeight: FontWeight.w700,
+                          color: cs.onSurface,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        left > 0
+                            ? '$left left today'
+                            : "That's all for today. More tomorrow.",
+                        style: TextStyle(
+                            fontSize: 12, color: cs.onSurfaceVariant),
+                      ),
+                    ],
+                  ),
+                ),
+                if (_showing)
+                  const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else if (left > 0)
+                  Icon(Icons.chevron_right_rounded, color: cs.onSurfaceVariant),
+              ],
+            ),
+          ),
         ),
       ),
     );

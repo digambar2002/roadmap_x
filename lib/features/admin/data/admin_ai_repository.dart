@@ -11,6 +11,7 @@ class AiLimits {
     required this.perMinuteLimit,
     required this.maxOutputTokens,
     required this.freeMonthlyLimit,
+    this.provider = AiProvider.gemini,
   });
 
   factory AiLimits.fromRow(Map<String, dynamic> r) => AiLimits(
@@ -20,6 +21,7 @@ class AiLimits {
         perMinuteLimit: (r['per_minute_limit'] as num?)?.toInt() ?? 5,
         maxOutputTokens: (r['max_output_tokens'] as num?)?.toInt() ?? 8192,
         freeMonthlyLimit: (r['free_monthly_limit'] as num?)?.toInt() ?? 3,
+        provider: r['provider'] == 'nvidia' ? AiProvider.nvidia : AiProvider.gemini,
       );
 
   final bool enabled;
@@ -30,6 +32,10 @@ class AiLimits {
 
   /// AI-built plans a free, signed-in account gets each month. 0 = none.
   final int freeMonthlyLimit;
+
+  /// Which model answers AI requests. Saved on its own with
+  /// [AdminAiRepository.setProvider], not with the limits.
+  final AiProvider provider;
 
   AiLimits copyWith({
     bool? enabled,
@@ -46,7 +52,19 @@ class AiLimits {
         perMinuteLimit: perMinuteLimit ?? this.perMinuteLimit,
         maxOutputTokens: maxOutputTokens ?? this.maxOutputTokens,
         freeMonthlyLimit: freeMonthlyLimit ?? this.freeMonthlyLimit,
+        provider: provider,
       );
+}
+
+/// The AI service behind the app's server proxy (supabase/functions/gemini).
+enum AiProvider {
+  gemini('gemini', 'Gemini', 'Google'),
+  nvidia('nvidia', 'NVIDIA', 'Kimi on NVIDIA');
+
+  const AiProvider(this.id, this.label, this.detail);
+  final String id;
+  final String label;
+  final String detail;
 }
 
 /// One account's AI use this month.
@@ -105,6 +123,12 @@ class AdminAiRepository {
           'max_output_tokens': l.maxOutputTokens,
           'free_monthly_limit': l.freeMonthlyLimit,
         },
+      );
+
+  /// Switches the model for every AI request from now on.
+  Future<void> setProvider(AiProvider provider) => _client.rpc<void>(
+        'set_ai_provider',
+        params: {'provider': provider.id},
       );
 
   Future<List<AiAccountUsage>> usage() async {

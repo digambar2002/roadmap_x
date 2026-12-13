@@ -40,7 +40,37 @@ Two ways out, and for this product the first is better:
 2. Configure custom SMTP (Resend, SendGrid, Postmark) under **Project Settings
    → Authentication → SMTP Settings**, if you want verified addresses.
 
-## Activating a paying user
+## Google Play subscriptions (how Premium is sold)
+
+Premium is the Play subscription `roadmapx_premium` with two base plans,
+`monthly` and `yearly`. The app buys it with the user's account id attached,
+then sends the purchase token to the `play-billing` Edge Function. That
+function asks Google for the real subscription state, stores it in
+`play_subscriptions`, acknowledges it, and sets `profiles.premium_until` to
+Google's expiry. On every launch the app asks the function to re-check the
+account's tokens, which is how renewals, cancellations and refunds arrive.
+
+One-time setup:
+
+1. Run the latest `schema.sql` (adds `play_subscriptions`).
+2. Google Cloud console, in the project linked to Play Console: create a
+   service account and a JSON key for it.
+3. Play Console → Users and permissions → invite the service account's email
+   with **View financial data** and **Manage orders and subscriptions**
+   (app-level access to RoadmapX is enough). It can take up to a day to work.
+4. Store the key and deploy (run these yourself; do not paste the key
+   anywhere else):
+
+   ```sh
+   supabase secrets set GOOGLE_PLAY_SERVICE_ACCOUNT="$(cat path/to/key.json)"
+   supabase functions deploy play-billing
+   ```
+
+Hand-granted Premium (the admin panel or the table editor, below) still works
+and is never shortened by Play: Play only extends `premium_until`, and only
+withdraws time it granted itself.
+
+## Activating a paying user by hand
 
 1. They tap **Settings → Sync → Premium**, create an account, and send you the
    account email shown on that screen.
@@ -211,3 +241,30 @@ from ai_usage a join profiles p on p.id = a.user_id
 where a.day >= date_trunc('month', now())
 group by p.email order by requests desc;
 ```
+
+## Switching the AI model (Gemini or NVIDIA)
+
+The `gemini` Edge Function can answer with Google Gemini or with a model on
+NVIDIA's API (build.nvidia.com). An admin picks one in the app under
+Admin → AI usage & limits → **AI model**. The switch applies to the next
+request; no app update is needed, and older app versions keep working.
+
+One-time setup:
+
+1. Run the latest `schema.sql` (adds `ai_settings.provider` and
+   `set_ai_provider()`).
+2. Set the key for each provider you want to use. Keys live only on the
+   server, never in the app:
+   ```
+   npx supabase secrets set NVIDIA_API_KEY=nvapi-... --project-ref xaolpbqnkuemrpjsbdio
+   ```
+   Optional: `NVIDIA_MODEL` (default `moonshotai/kimi-k3.1-pro`),
+   `NVIDIA_REASONING_EFFORT` (default `low`; set to an empty value for a
+   model that doesn't support it), `NVIDIA_TIMEOUT_MS` (default 120000).
+3. Redeploy the function:
+   ```
+   npx supabase functions deploy gemini --project-ref xaolpbqnkuemrpjsbdio --use-api
+   ```
+
+If the selected provider has no key set, AI requests fail with "AI is not
+configured on the server yet" and the user's request is refunded.
