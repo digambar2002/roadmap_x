@@ -139,7 +139,15 @@ class _ShareProgressScreenState extends ConsumerState<ShareProgressScreen> {
                     showSelectedIcon: false,
                     segments: [
                       for (final p in SharePeriod.values)
-                        ButtonSegment(value: p, label: Text(p.label)),
+                        ButtonSegment(
+                          value: p,
+                          // Shrinks a little instead of wrapping "This
+                          // week" onto two lines on a narrow screen.
+                          label: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: Text(p.label, maxLines: 1),
+                          ),
+                        ),
                     ],
                     selected: {_period},
                     onSelectionChanged: (s) =>
@@ -196,56 +204,71 @@ class _ShareProgressScreenState extends ConsumerState<ShareProgressScreen> {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: SegmentedButton<ShareFormat>(
-                            showSelectedIcon: false,
-                            style: const ButtonStyle(
-                                visualDensity: VisualDensity.compact),
-                            segments: const [
-                              // Text only: with icons the labels wrapped
-                              // on a phone-width screen.
-                              ButtonSegment(
-                                value: ShareFormat.story,
-                                label: Text('Story'),
-                              ),
-                              ButtonSegment(
-                                value: ShareFormat.square,
-                                label: Text('Square'),
+                    LayoutBuilder(builder: (context, box) {
+                      final format = SegmentedButton<ShareFormat>(
+                        showSelectedIcon: false,
+                        style: const ButtonStyle(
+                            visualDensity: VisualDensity.compact),
+                        segments: const [
+                          // Text only: with icons the labels wrapped
+                          // on a phone-width screen.
+                          ButtonSegment(
+                            value: ShareFormat.story,
+                            label: Text('Story', maxLines: 1, softWrap: false),
+                          ),
+                          ButtonSegment(
+                            value: ShareFormat.square,
+                            label: Text('Square', maxLines: 1, softWrap: false),
+                          ),
+                        ],
+                        selected: {_format},
+                        onSelectionChanged: (s) =>
+                            setState(() => _format = s.first),
+                      );
+                      // Label and switch as one tap target, so the switch
+                      // can never be pushed off a narrow screen.
+                      final names = InkWell(
+                        borderRadius: BorderRadius.circular(20),
+                        onTap: () => setState(() => _showNames = !_showNames),
+                        child: Padding(
+                          padding: const EdgeInsets.only(left: 4),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text('Habit names', style: tt.labelLarge),
+                              Transform.scale(
+                                scale: 0.85,
+                                child: Switch(
+                                  value: _showNames,
+                                  onChanged: (v) =>
+                                      setState(() => _showNames = v),
+                                ),
                               ),
                             ],
-                            selected: {_format},
-                            onSelectionChanged: (s) =>
-                                setState(() => _format = s.first),
                           ),
                         ),
-                        const SizedBox(width: 12),
-                        // Label and switch as one tap target, so the switch
-                        // can never be pushed off a narrow screen.
-                        InkWell(
-                          borderRadius: BorderRadius.circular(20),
-                          onTap: () => setState(() => _showNames = !_showNames),
-                          child: Padding(
-                            padding: const EdgeInsets.only(left: 4),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text('Habit names', style: tt.labelLarge),
-                                Transform.scale(
-                                  scale: 0.85,
-                                  child: Switch(
-                                    value: _showNames,
-                                    onChanged: (v) =>
-                                        setState(() => _showNames = v),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
+                      );
+                      // Stacked on a narrow or zoomed screen, where side by
+                      // side squeezed "Story" to a letter per line.
+                      if (box.maxWidth < 340) {
+                        return Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            format,
+                            const SizedBox(height: 4),
+                            Align(
+                                alignment: Alignment.centerRight, child: names),
+                          ],
+                        );
+                      }
+                      return Row(
+                        children: [
+                          Expanded(child: format),
+                          const SizedBox(width: 12),
+                          names,
+                        ],
+                      );
+                    }),
                     if (stats != null && stats.isEmpty)
                       Padding(
                         padding: const EdgeInsets.only(top: 4),

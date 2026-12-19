@@ -40,7 +40,9 @@ class DashboardHeader extends StatelessWidget {
               Text(
                 greeting,
                 style: tt.headlineSmall?.copyWith(fontWeight: FontWeight.w700),
-                maxLines: 1,
+                // Two lines, so a long name on a narrow or zoomed screen is
+                // still shown in full.
+                maxLines: 2,
                 overflow: TextOverflow.ellipsis,
               ),
             ],

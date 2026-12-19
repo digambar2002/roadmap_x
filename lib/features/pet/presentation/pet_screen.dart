@@ -234,10 +234,14 @@ class _PetRoom extends ConsumerWidget {
                     children: [
                       _MoodChip(mood: pet.mood),
                       const SizedBox(width: 8),
-                      Text(
-                        info.label,
-                        style:
-                            tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
+                      Flexible(
+                        child: Text(
+                          info.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: tt.bodySmall
+                              ?.copyWith(color: cs.onSurfaceVariant),
+                        ),
                       ),
                     ],
                   ),
@@ -1079,7 +1083,8 @@ class _WatchAdCardState extends ConsumerState<_WatchAdCard> {
     final ads = AdService.instance;
     if (!ads.rewardedReady) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('No video right now. Try again in a minute.')),
+        const SnackBar(
+            content: Text('No video right now. Try again in a minute.')),
       );
       ads.loadRewarded();
       return;
@@ -1147,8 +1152,8 @@ class _WatchAdCardState extends ConsumerState<_WatchAdCard> {
                         left > 0
                             ? '$left left today'
                             : "That's all for today. More tomorrow.",
-                        style: TextStyle(
-                            fontSize: 12, color: cs.onSurfaceVariant),
+                        style:
+                            TextStyle(fontSize: 12, color: cs.onSurfaceVariant),
                       ),
                     ],
                   ),

@@ -119,7 +119,11 @@ class _GoalDetailBody extends ConsumerWidget {
               slivers: [
                 // ── AppBar ──────────────────────────────────────
                 SliverAppBar(
-                  expandedHeight: 200,
+                  // Taller when system text is larger or the screen is
+                  // narrow, so the name, counts and chips still fit.
+                  expandedHeight: 200 +
+                      (MediaQuery.textScalerOf(context).scale(100) - 100) +
+                      (MediaQuery.sizeOf(context).width < 360 ? 24 : 0),
                   pinned: true,
                   backgroundColor: cs.background,
                   leading: IconButton(
@@ -407,7 +411,9 @@ class _GoalHeroHeader extends ConsumerWidget {
                   style: tt.bodySmall?.copyWith(color: cs.onSurfaceVariant),
                 ),
                 const SizedBox(height: 6),
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
                   children: [
                     if (progress.streak > 0) ...[
                       Container(
@@ -426,7 +432,6 @@ class _GoalHeroHeader extends ConsumerWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 8),
                     ],
                     Container(
                       padding: const EdgeInsets.symmetric(

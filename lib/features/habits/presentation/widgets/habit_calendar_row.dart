@@ -52,14 +52,17 @@ class HabitCalendarRow extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           child: Row(
             children: [
-              Text(
-                DateFormat('MMMM yyyy').format(selectedDate),
-                style: tt.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w700,
-                  color: cs.onSurface,
+              Expanded(
+                child: Text(
+                  DateFormat('MMMM yyyy').format(selectedDate),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: tt.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: cs.onSurface,
+                  ),
                 ),
               ),
-              const Spacer(),
               if (!isViewingToday) ...[
                 TextButton(
                   style: TextButton.styleFrom(

@@ -77,9 +77,13 @@ class _DailyHabitsSectionState extends ConsumerState<DailyHabitsSection> {
       children: [
         Row(
           children: [
-            Text(
-              'Habits',
-              style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+            Flexible(
+              child: Text(
+                'Habits',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: tt.titleSmall?.copyWith(fontWeight: FontWeight.w700),
+              ),
             ),
             if (total > 0) ...[
               const SizedBox(width: 8),

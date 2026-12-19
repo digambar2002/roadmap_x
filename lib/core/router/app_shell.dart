@@ -241,16 +241,21 @@ class _BottomNav extends StatelessWidget {
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          height: 64,
-          child: Row(
-            children: List.generate(
-              _navItems.length,
-              (i) => Expanded(
-                child: _NavTab(
-                  item: _navItems[i],
-                  selected: currentIndex == i,
-                  onTap: () => onTap(i),
+        // Tab labels stay readable but do not grow past 120%: with the
+        // largest system font they would no longer fit under the icons.
+        child: MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.2,
+          child: SizedBox(
+            height: 64,
+            child: Row(
+              children: List.generate(
+                _navItems.length,
+                (i) => Expanded(
+                  child: _NavTab(
+                    item: _navItems[i],
+                    selected: currentIndex == i,
+                    onTap: () => onTap(i),
+                  ),
                 ),
               ),
             ),
@@ -302,7 +307,11 @@ class _NavTab extends StatelessWidget {
               fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
               color: color,
             ),
-            child: Text(item.label),
+            child: Text(
+              item.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
           ),
         ],
       ),

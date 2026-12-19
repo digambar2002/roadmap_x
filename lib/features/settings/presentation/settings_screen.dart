@@ -260,39 +260,61 @@ class _ThemeRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final picker = SegmentedButton<String>(
+      showSelectedIcon: false,
+      style: const ButtonStyle(visualDensity: VisualDensity.compact),
+      segments: const [
+        ButtonSegment(
+          value: 'light',
+          icon: Icon(Icons.light_mode_outlined, size: 18),
+          tooltip: 'Light',
+        ),
+        ButtonSegment(
+          value: 'dark',
+          icon: Icon(Icons.dark_mode_outlined, size: 18),
+          tooltip: 'Dark',
+        ),
+        ButtonSegment(
+          value: 'system',
+          icon: Icon(Icons.brightness_auto_outlined, size: 18),
+          tooltip: 'System',
+        ),
+      ],
+      selected: {current},
+      onSelectionChanged: (s) => onChanged(s.first),
+    );
+    final label = Row(
+      children: [
+        Icon(Icons.palette_outlined, color: cs.primary),
+        const SizedBox(width: 16),
+        const Expanded(
+          child: Text(
+            'Theme',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontWeight: FontWeight.w600),
+          ),
+        ),
+      ],
+    );
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 12),
-      child: Row(
-        children: [
-          Icon(Icons.palette_outlined, color: cs.primary),
-          const SizedBox(width: 16),
-          const Expanded(
-            child: Text('Theme', style: TextStyle(fontWeight: FontWeight.w600)),
-          ),
-          SegmentedButton<String>(
-            showSelectedIcon: false,
-            style: const ButtonStyle(visualDensity: VisualDensity.compact),
-            segments: const [
-              ButtonSegment(
-                value: 'light',
-                icon: Icon(Icons.light_mode_outlined, size: 18),
-                tooltip: 'Light',
+      // Side by side when there is room; on a narrow or zoomed screen the
+      // picker moves under the label instead of crushing it.
+      child: LayoutBuilder(
+        builder: (context, box) => box.maxWidth >= 300
+            ? Row(children: [Expanded(child: label), picker])
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  label,
+                  const SizedBox(height: 10),
+                  Padding(
+                    padding: const EdgeInsets.only(left: 40),
+                    child: picker,
+                  ),
+                ],
               ),
-              ButtonSegment(
-                value: 'dark',
-                icon: Icon(Icons.dark_mode_outlined, size: 18),
-                tooltip: 'Dark',
-              ),
-              ButtonSegment(
-                value: 'system',
-                icon: Icon(Icons.brightness_auto_outlined, size: 18),
-                tooltip: 'System',
-              ),
-            ],
-            selected: {current},
-            onSelectionChanged: (s) => onChanged(s.first),
-          ),
-        ],
       ),
     );
   }

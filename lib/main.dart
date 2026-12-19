@@ -311,11 +311,18 @@ class _RoadmapXAppState extends ConsumerState<RoadmapXApp>
       darkTheme: darkTheme,
       themeMode: themeMode,
       routerConfig: router,
-      builder: (context, child) => Theme(
-        // Inside MaterialApp the theme is localized, so its text styles have
-        // real sizes and the desktop scale can be applied to them.
-        data: AppTheme.densifyForPointer(Theme.of(context)),
-        child: RewardBurstHost(child: child ?? const SizedBox.shrink()),
+      builder: (context, child) => MediaQuery.withClampedTextScaling(
+        // The system font size is honoured up to 130%. Beyond that (Android
+        // goes to 200%, often together with "Display size: Largest") cards
+        // and buttons break every line into two or three and stop fitting
+        // the screen, which is harder to read, not easier.
+        maxScaleFactor: AppTheme.maxTextScale,
+        child: Theme(
+          // Inside MaterialApp the theme is localized, so its text styles
+          // have real sizes and the desktop scale can be applied to them.
+          data: AppTheme.densifyForPointer(Theme.of(context)),
+          child: RewardBurstHost(child: child ?? const SizedBox.shrink()),
+        ),
       ),
     );
   }

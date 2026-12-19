@@ -36,6 +36,9 @@ enum DarkModeStyle {
 }
 
 class AppTheme {
+  /// The largest system text size the app follows (see main.dart).
+  static const double maxTextScale = 1.3;
+
   AppTheme._();
 
   static ThemeData get dark => buildDark(DarkModeStyle.classic);

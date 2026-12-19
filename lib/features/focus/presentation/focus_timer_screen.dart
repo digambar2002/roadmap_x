@@ -333,33 +333,41 @@ class _FocusTimerScreenState extends ConsumerState<FocusTimerScreen>
                                   ),
                                 ),
                               ),
-                              Column(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Text(
-                                    _phase == _Phase.done
-                                        ? 'Done!'
-                                        : _fmt(shown),
-                                    style: tt.displayMedium?.copyWith(
-                                      fontWeight: FontWeight.w700,
-                                      fontFeatures: const [
-                                        FontFeature.tabularFigures()
-                                      ],
-                                    ),
+                              // Shrinks instead of spilling out of the
+                              // ring when system text is large.
+                              Padding(
+                                padding: const EdgeInsets.all(24),
+                                child: FittedBox(
+                                  fit: BoxFit.scaleDown,
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        _phase == _Phase.done
+                                            ? 'Done!'
+                                            : _fmt(shown),
+                                        style: tt.displayMedium?.copyWith(
+                                          fontWeight: FontWeight.w700,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures()
+                                          ],
+                                        ),
+                                      ),
+                                      Text(
+                                        switch (_phase) {
+                                          _Phase.setup => '$_minutes minutes',
+                                          _Phase.running => 'Stay with it',
+                                          _Phase.paused => 'Paused',
+                                          _Phase.done =>
+                                            '+${_minutes * XpRules.focusMinute} XP '
+                                                '· +${_minutes * XpRules.focusMinute ~/ xpPerCoin} coins',
+                                        },
+                                        style: tt.bodySmall?.copyWith(
+                                            color: cs.onSurfaceVariant),
+                                      ),
+                                    ],
                                   ),
-                                  Text(
-                                    switch (_phase) {
-                                      _Phase.setup => '$_minutes minutes',
-                                      _Phase.running => 'Stay with it',
-                                      _Phase.paused => 'Paused',
-                                      _Phase.done =>
-                                        '+${_minutes * XpRules.focusMinute} XP '
-                                            '· +${_minutes * XpRules.focusMinute ~/ xpPerCoin} coins',
-                                    },
-                                    style: tt.bodySmall
-                                        ?.copyWith(color: cs.onSurfaceVariant),
-                                  ),
-                                ],
+                                ),
                               ),
                             ],
                           ),

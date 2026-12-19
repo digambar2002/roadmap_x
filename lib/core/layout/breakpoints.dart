@@ -54,6 +54,9 @@ extension WindowSizeX on BuildContext {
 
   /// Side padding for a page's content.
   double get pageGutter => switch (windowSize) {
+        // Very narrow phones (or "Display size: Largest") get a little of
+        // the margin back for content.
+        WindowSize.compact when MediaQuery.sizeOf(this).width < 360 => 16,
         WindowSize.compact => 20,
         WindowSize.medium => 24,
         WindowSize.expanded => 32,

@@ -545,29 +545,55 @@ class _GoalCard extends ConsumerWidget {
                       const SizedBox(height: 8),
                       GoalPaceLine(goalId: goal.id),
                       const SizedBox(height: 8),
-                      Row(
-                        children: [
-                          Icon(Icons.flag_outlined,
-                              size: 13, color: cs.onSurfaceVariant),
-                          const SizedBox(width: 4),
-                          Expanded(
-                            child: Text(
-                              '${progress.done} of ${progress.total} tasks · '
-                              '${progress.milestones} '
-                              'milestone${progress.milestones == 1 ? '' : 's'}',
-                              style: tt.bodySmall,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                      LayoutBuilder(builder: (context, box) {
+                        final counts = Row(
+                          children: [
+                            Icon(Icons.flag_outlined,
+                                size: 13, color: cs.onSurfaceVariant),
+                            const SizedBox(width: 4),
+                            Expanded(
+                              child: Text(
+                                '${progress.done} of ${progress.total} tasks · '
+                                '${progress.milestones} '
+                                'milestone${progress.milestones == 1 ? '' : 's'}',
+                                style: tt.bodySmall,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                             ),
-                          ),
-                          _DateBadge(
-                            date: goal.targetDate,
-                            color: goalColor,
-                          ),
-                          const SizedBox(width: 4),
-                          ItemDragHandle(index: index),
-                        ],
-                      ),
+                          ],
+                        );
+                        final badge = _DateBadge(
+                          date: goal.targetDate,
+                          color: goalColor,
+                        );
+                        // On a narrow or zoomed screen the counts get their
+                        // own line instead of being cut to "0 of 0 task…".
+                        if (box.maxWidth < 300) {
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              counts,
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  badge,
+                                  const Spacer(),
+                                  ItemDragHandle(index: index),
+                                ],
+                              ),
+                            ],
+                          );
+                        }
+                        return Row(
+                          children: [
+                            Expanded(child: counts),
+                            badge,
+                            const SizedBox(width: 4),
+                            ItemDragHandle(index: index),
+                          ],
+                        );
+                      }),
                     ],
                   ),
                 ),

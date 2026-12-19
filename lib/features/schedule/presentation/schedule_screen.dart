@@ -144,7 +144,7 @@ class _DaySelectorTabs extends StatelessWidget {
 
           return Expanded(
             child: Padding(
-              padding: EdgeInsets.only(right: i < 6 ? 6 : 0),
+              padding: EdgeInsets.only(right: i < 6 ? 4 : 0),
               child: InkWell(
                 borderRadius: BorderRadius.circular(10),
                 onTap: () => onSelect(i),
@@ -166,15 +166,20 @@ class _DaySelectorTabs extends StatelessWidget {
                               : cs.outline,
                     ),
                   ),
-                  child: Text(
-                    // Normalize through DateTime so day numbers roll over
-                    // month boundaries (30, 31, 1, 2...) instead of 32, 33...
-                    '${dayNames[i]}\n${DateTime(weekStart.year, weekStart.month, weekStart.day + i).day}',
-                    textAlign: TextAlign.center,
-                    style: TextStyle(
-                      fontSize: 11,
-                      fontWeight: FontWeight.w700,
-                      color: selected ? Colors.white : cs.onBackground,
+                  // Shrinks rather than wrapping "Wed" into "We / d" on a
+                  // narrow screen or with large system text.
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: Text(
+                      // Normalize through DateTime so day numbers roll over
+                      // month boundaries (30, 31, 1, 2...) instead of 32, 33...
+                      '${dayNames[i]}\n${DateTime(weekStart.year, weekStart.month, weekStart.day + i).day}',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        fontSize: 11,
+                        fontWeight: FontWeight.w700,
+                        color: selected ? Colors.white : cs.onBackground,
+                      ),
                     ),
                   ),
                 ),
